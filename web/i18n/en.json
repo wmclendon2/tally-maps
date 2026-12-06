@@ -201,7 +201,7 @@
   "about.offlineTitle": "Works offline",
   "about.savedNote": "Population data comes by country. A country saves itself the first time you count there. Save more below while you are online and you can count in them with no connection at all, though the background map shows only places you have viewed recently. Remove a country to free the space.",
   "about.languageTitle": "Language",
-  "about.draftNote": "This translation is a first draft, not yet checked by a native speaker, and may have mistakes. Corrections are welcome on <a href=\"https://github.com/wmclendon2/tally-maps/issues\" target=\"_blank\" rel=\"noopener\">GitHub</a>.",
+  "about.draftNote": "This translation is a first draft, not yet checked by a native speaker, and may have mistakes. Corrections are welcome on <a href=\"https://github.com/wmclendon2/tally-maps/issues\" target=\"_blank\" rel=\"noopener\">GitHub</a> or at <a href=\"mailto:hello@tallymaps.org?subject=Tallymaps.org%20Feedback\">hello@tallymaps.org</a>.",
   "about.unitsTitle": "Units",
   "about.metric": "Metric (km, km²)",
   "about.imperial": "Imperial (mi, mi²)",
@@ -220,7 +220,7 @@
   "about.creditSoftware": "Software",
   "about.creditSoftwareText": "MapLibre GL JS, h3-js, Terra Draw, togeojson and shpjs. Type set in Barlow by Jeremy Tribby (SIL Open Font License).",
   "about.authorTitle": "Who made this",
-  "about.author": "Tally is a personal project. It is free, with no ads and no cookies. The code is open source, on <a href=\"https://github.com/wmclendon2/tally-maps\" target=\"_blank\" rel=\"noopener\">GitHub</a>.",
+  "about.author": "Tally is a personal project. It is free, with no ads and no cookies. The code is open source, on <a href=\"https://github.com/wmclendon2/tally-maps\" target=\"_blank\" rel=\"noopener\">GitHub</a>. Send feedback to <a href=\"mailto:hello@tallymaps.org?subject=Tallymaps.org%20Feedback\">hello@tallymaps.org</a>.",
   "about.copyright": "&copy; 2026 Woody McLendon. Code under the MIT license.",
   "about.version": "Version {version}, data built {built}."
 }
