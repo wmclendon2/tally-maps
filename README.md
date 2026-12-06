@@ -168,6 +168,7 @@ make browser-setup              # once: the headless Chromium the browser checks
 make site && make parity        # the browser's answers equal the Python resolver's
 make countries-check            # every country in dist/, and the page's memory use
 make files-check                # real files through the File tab, each row checked
+make links-check                # a shared link opens the same count (shape, circle, country)
 make update-check               # a tab left open survives a release (new version, new data)
 make overlaps                   # people counted in two countries where outlines overlap
 ```

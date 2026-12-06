@@ -171,6 +171,22 @@ it stores, so it is the same polygon and the same count, unless a map tool has s
 outline; a whole country or continent, which has no outline, is picked again in the Country tab.
 A file of one row shows its heatmap without being picked.
 
+**Shareable links** (F-05). Under the Save buttons, a phone shows Share with the usual
+share icon, which opens its share sheet with the link alone (words beside it would be copied
+too, and pasted into an address bar they search instead of opening the page); elsewhere
+Copy link puts the link on the clipboard. The link opens the same count for whoever it is
+sent to: `#country=CMR`, `#continent=Africa`,
+`#circle=<lat>,<lng>,<km>` or `#shape=<corners>`, then `&detail=normal` or `&detail=fine`.
+The part after `#` never reaches a server, and `app.js` takes it out of the address bar as
+it starts, before the hosted site's analytics beacon loads, so a shape is never part of an
+address a page reports. A shape's corners are millionths of a degree, each the step from the
+one before (zigzag varints, base64url). Drawn corners and picked points are rounded to a
+millionth of a degree (about 11 cm) as they are made, so the link holds them exactly and
+opens the same number: `linkFor` offers a link only if it reads back to exactly the count
+shown, so a row of a file offers none. A shape's or circle's link needs its detail, which
+comes last, so a link cut short says it cannot be opened rather than counting less. Detail
+from a link is not remembered as the visitor's setting.
+
 **App shell and service worker.** `index.html` loads `static.js?v=N`, `files.js?v=N`, `app.js?v=N` and
 `style.css?v=N` and `i18n.js?v=N`, and `sw.js` sets `SHELL_VERSION = "N"`. Both change together on every change
 to one of those files (`tests/test_web_shell.py` fails if they drift). This exists because a
@@ -217,6 +233,9 @@ These are easy to break and hard to notice:
 - Never remove a field from an answer that a cached client may read. To an installed PWA,
   that is a breaking change.
 - Keep the `population-outline` layer and the drawn shape in any heatmap change.
+- A link opens exactly the count it was copied from: drawn corners and picked points stay
+  rounded to a millionth of a degree, and a link format changes only so old links still
+  open (`scripts/browser_links.py`).
 - A pack's format major changes only when old readers must refuse it; additions bump the
   minor.
 

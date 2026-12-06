@@ -66,6 +66,12 @@ Read it before changing the pipeline, the pack format or the resolver.
   file's own, and a file's column of the same name is saved as `file_<name>`. Every row saved
   carries `counted_with`, counted or not. A new saved column goes in `OWN_COLUMNS`. Files saved
   before these columns still open (`OLD_SHAPE_TITLES`).
+- A shared link (F-05, `#shape=`/`#circle=`/`#country=`/`#continent=` then `&detail=`) opens exactly
+  the count it was copied from: drawn corners and picked points are rounded to a millionth of a
+  degree as they are made (`roundShape`, `roundCoord`), `linkFor` offers a link only if it reads
+  back exactly, and a shape or circle needs its trailing detail, so a link cut short refuses.
+  `app.js` strips the `#` part before anything else runs (the hosted beacon included). Old links
+  must keep opening: change the format only additively. `scripts/browser_links.py` checks it.
 - Keep the `population-outline` layer and the drawn shape in any heatmap change, and
   `tolerance: 0` on the `population-cells` source (otherwise sub-pixel hexes vanish when
   zoomed out).
@@ -185,6 +191,8 @@ Always run uv as `UV_CACHE_DIR=.uv-cache uv ...` (the cache lives in `./.uv-cach
   on a local port inside the process.
 - Files: `UV_CACHE_DIR=.uv-cache uv run --group browser python scripts/browser_files.py [--dist DIR]`
   (`make files-check`; needs CMR and FJI in the build).
+- Links: `UV_CACHE_DIR=.uv-cache uv run --group browser python scripts/browser_links.py [--dist DIR]`
+  (`make links-check`; needs CMR, and all of Africa for the continent case).
 - Verify: `UV_CACHE_DIR=.uv-cache uv run python scripts/verify_country.py --country CMR`
   and `scripts/verify_cities.py [--country XXX] [--min-pop 0]`.
 - Catalog: `uv run python -m ingest.hdx` (Meta's countries and download sizes).

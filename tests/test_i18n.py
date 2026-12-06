@@ -137,6 +137,9 @@ class _Marked(HTMLParser):
 
     def handle_starttag(self, tag, attrs):
         if tag in self.VOID:
+            # No inner HTML, but its attributes may be translated (an input's aria-label).
+            if any(k.startswith("data-i18n") for k, _ in attrs):
+                self.found.append((dict(attrs), ""))
             return
         start = self._offset() + len(self.get_starttag_text())
         self.stack.append((tag, dict(attrs), start))

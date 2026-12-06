@@ -18,12 +18,11 @@ but it is a deliberate choice.
 
 | ID | Feature | Stage | Effort | Value | Privacy | Depends on |
 | --- | --- | --- | --- | --- | --- | --- |
-| F-05 | Shareable link to a shape (in the URL fragment) | Inbox | S | ★★ | ✅ | — |
 | F-06 | Pick a region or district instead of drawing | Parked (country level shipped) | M | ★★★ | ✅ | ADM1/ADM2 outlines |
 | F-07 | Age and sex breakdown (Meta's women, under-5s, youth, 60+ layers) | Parked | L | ★★★ | ✅ | Pack format minor bump |
 | F-09 | Compare two shapes, or one area across data years | Inbox | M | ★★ | ✅ | F-13 for years |
 | F-13 | Data versioning and refresh of saved packs | Inbox | M | ★★ | ✅ | F-29 |
-| F-16 | Embeddable widget for articles | Inbox | M | ★★ | ✅ | F-05 |
+| F-16 | Embeddable widget for articles | Inbox | M | ★★ | ✅ | F-05 (shipped) |
 | F-17 | Printable one-page report (PDF) for an area | Inbox | M | ★★ | ✅ | F-04 |
 | F-18 | Public batch API for developers | Parked | L | ★★ | ⚠️ | — |
 | F-25 | Make the app faster, first visit and large shapes | Shaped (big countries and shapes shipped) | M | ★★ | ✅ | — |
@@ -597,3 +596,4 @@ Candidates still open:
 | F-43 | Fixes from a second code review. Offline: the app starts when the basemap cannot load, on a plain map that says so, and one visit is enough to start offline. Saved lists: a name typed over Tally's label stays, a file's own `population` or `country_code` column survives every save, a spreadsheet's TRUE counts as the marker, rows Tally could not count round-trip, and a formula in a heading stays text with no stray apostrophe on reopening. A Shapefile beside a large unrelated file opens. An overtaken count's download stops speaking, a shape too close to a pole says so in words, and a click on a copy of the world says the place once | 2026-11-06 |
 | F-44 | The rest of the second review: an older count's failure no longer replaces a newer count's answer; a missing overview only costs its parts even if the catalog cannot be reread or the new overview is missing too; a zip is limited by what it really unpacks to, whatever it declares; `build_packs.py` stops if a country it would drop has lost a pack file; `build_static.py --out` replaces only an empty folder or an earlier build | 2026-11-06 |
 | F-45 | Feedback by email: About's "Who made this" ends "Send feedback to hello@tallymaps.org" (a mailto link with the subject "Tallymaps.org Feedback"), and the note on a draft translation offers the address beside GitHub, for people without a GitHub account | 2026-12-05 |
+| F-05 | Shareable link: Share copies a link (on a phone, the share sheet) that opens the same count, shape, circle, country or continent, at the same detail, counted in the browser of whoever opens it; the link's part after # never reaches a server and leaves the address bar before anything else on the page runs; a link cut short says so rather than counting less | 2026-12-05 |

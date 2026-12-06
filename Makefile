@@ -51,6 +51,9 @@ parity: ## Compare the browser's answers with the Python resolver (needs browser
 files-check: ## Open real files through the File tab and check every row (needs browser-setup and a built dist/)
 	uv run --group browser python scripts/browser_files.py
 
+links-check: ## Check that a shared link opens the same count (needs browser-setup and a built dist/)
+	uv run --group browser python scripts/browser_links.py
+
 countries-check: ## Check every country in dist/ in the browser, and its memory use
 	uv run --group browser python scripts/browser_countries.py
 

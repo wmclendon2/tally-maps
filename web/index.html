@@ -33,9 +33,9 @@
   <link rel="icon" href="icons/icon-192.png" type="image/png">
   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
   <link rel="stylesheet" href="vendor/maplibre-gl@5.24.0/maplibre-gl.css">
-  <link rel="stylesheet" href="style.css?v=76">
+  <link rel="stylesheet" href="style.css?v=79">
   <!-- The interface's languages (F-01): first, so the strings load while the map does. -->
-  <script src="i18n.js?v=76"></script>
+  <script src="i18n.js?v=79"></script>
 </head>
 <body>
   <div id="map"></div>
@@ -257,6 +257,20 @@
                 title="Save the shape and every hexagon with its people (GeoJSON), for QGIS and other map tools"
                 data-i18n-attr="title=save.geojsonTitle">GeoJSON</button>
       </div>
+      <!-- F-05: a link that opens this count for whoever it is sent to. -->
+      <!-- A phone's own share sheet behind the share icon; elsewhere, a link to copy. -->
+      <div class="result-actions" id="share" hidden>
+        <button id="share-link" class="ghost small with-icon"
+                title="A link that opens this count for anyone you send it to" data-i18n-attr="title=share.title">
+          <svg class="stroke" id="share-icon-sheet" viewBox="0 0 20 20" aria-hidden="true" hidden><path d="M10 12.5V2.5M6.5 6 10 2.5 13.5 6M7 8.5H5v9h10v-9h-2"/></svg>
+          <span id="share-text-sheet" data-i18n="share.label" hidden>Share</span>
+          <svg class="stroke" id="share-icon-copy" viewBox="0 0 20 20" aria-hidden="true"><path d="M8.6 11.4a3 3 0 0 0 4.2 0l3-3a3 3 0 0 0-4.2-4.2l-1 1M11.4 8.6a3 3 0 0 0-4.2 0l-3 3a3 3 0 0 0 4.2 4.2l1-1"/></svg>
+          <span id="share-text-copy" data-i18n="share.copy">Copy link</span>
+        </button>
+        <span id="share-done" class="detail-note" role="status" data-i18n="share.done" hidden>Link copied</span>
+        <input id="share-url" class="share-url" type="text" readonly aria-label="Link to this count"
+               data-i18n-attr="aria-label=share.url" hidden>
+      </div>
       <dl class="meta" id="debug" hidden>
         <dt>Source</dt><dd id="source"></dd>
         <dt>H3 res</dt><dd id="resolution"></dd>
@@ -343,7 +357,7 @@
 
       <section class="sheet-section">
         <h3 data-i18n="about.privateTitle">Private</h3>
-        <p><span data-i18n="about.private">Everything is counted here, in your browser. The shapes you draw, the files you open and their counts are never sent anywhere.</span><span
+        <p><span data-i18n="about.private">Everything is counted here, in your browser. The shapes you draw, the files you open and their counts are never sent anywhere. A link you share holds its shape or place in the link itself, and is counted in the browser of whoever opens it.</span><span
           id="about-visits" hidden> <span data-i18n="about.visits">The site counts page visits, without cookies.</span></span></p>
       </section>
 
@@ -407,8 +421,8 @@
   <script src="vendor/h3-js@4.5.0/h3-js.umd.js"></script>
   <script src="vendor/terra-draw@1.34.0/terra-draw.umd.js"></script>
   <script src="vendor/terra-draw-maplibre-gl-adapter@1.4.1/terra-draw-maplibre-gl-adapter.umd.js"></script>
-  <script src="static.js?v=76"></script>
-  <script src="files.js?v=76"></script>
-  <script src="app.js?v=76"></script>
+  <script src="static.js?v=79"></script>
+  <script src="files.js?v=79"></script>
+  <script src="app.js?v=79"></script>
 </body>
 </html>

@@ -11,6 +11,7 @@ the built packs in `data/packs/` (or a built `dist/`), and the overlap audit the
 | Browser parity | `browser_parity.py` | `static.js` drifting from `ingest/resolve.py` |
 | Country picker and memory | `browser_countries.py` | Wrong country totals in the browser, memory growth |
 | Files | `browser_files.py` | A format misread, a row dropped or wrong, a saved file disagreeing with the list |
+| Links | `browser_links.py` | A shared link opening a different count, or a cut-short one counting less |
 | Outline overlaps | `audit_overlaps.py` | People counted in two countries where their outlines overlap |
 
 ## Country totals
@@ -184,6 +185,22 @@ build. **Baseline (2026-11-05, 5 countries):** 500 adjoining shapes in Cameroon 
 9.1 s with the page holding 19 MB, summing to 23,343,979, exactly the whole box at their level
 (res 8). The same box counted whole, at res 5, reads 23,882,989, 2.3% higher: res 8 and res 9
 agree to 0.011%, so the list is the better number.
+
+## Links
+
+```bash
+uv run --group browser python scripts/browser_links.py [--dist DIR]
+```
+
+Counts as a person does (a shape drawn with the mouse, at Normal and at Fine; a circle round
+a picked point; Cameroon; Africa), copies each link with Copy link, and opens it in a fresh
+tab with nothing remembered: the same number, tab, detail level and corners, and the address
+bar left without the link. Fine from a link is not remembered. Links cut short (in a shape,
+in a circle's radius, just before the detail), a point past the pole, a place with no data
+and an unknown detail level each say so in words and count nothing. On a phone (a stand-in
+share sheet), the button shows Share with the share icon and hands the sheet the link and
+nothing else; on a computer it shows Copy link. A picked row of a file offers no link. Needs CMR in the build; Africa needs all of it. **Baseline (2026-12-05, all
+233 countries):** every check passes.
 
 ## Country picker and memory
 

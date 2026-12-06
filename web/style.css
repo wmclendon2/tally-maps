@@ -281,6 +281,11 @@ button:disabled { opacity: .45; cursor: default; }
 .tools-label { font-size: 12.5px; color: var(--muted); }
 .save-label { display: inline-flex; align-items: center; gap: 4px; }
 .save-label svg { width: 14px; height: 14px; fill: currentColor; }
+svg[hidden] { display: none; }
+.with-icon { display: inline-flex; align-items: center; gap: 5px; }
+.with-icon svg { width: 15px; height: 15px; flex: none; }
+svg.stroke { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.share-url { flex-basis: 100%; min-width: 0; font: inherit; font-size: 12.5px; padding: 4px 6px; }
 /* "Save this row" and three buttons do not fit one line in any language: all three stay together. */
 .save-label.own-line { flex-basis: 100%; }
 .result-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin-top: 12px; }

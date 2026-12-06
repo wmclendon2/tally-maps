@@ -74,6 +74,13 @@ const fmtDensity = (d) => (d >= 100 ? fmtInt(d) : fmtFixed(d, d >= 10 ? 0 : 1));
 const fmtArea = (a) => (a >= 100 ? fmtInt(a) : fmtFixed(a, 1));
 const DEBUG = new URLSearchParams(location.search).get("debug") === "1";
 
+// A shared link (F-05) names its count after the #, which a browser never sends to the
+// server. It is read once and taken out of the address bar before anything else on the page
+// runs, the hosted site's analytics beacon included, so the shape is never reported as part
+// of the page's address.
+const SHARED = location.hash.length > 1 ? location.hash.slice(1) : null;
+if (SHARED) history.replaceState(history.state, "", location.pathname + location.search);
+
 // ---- units -------------------------------------------------------------------
 // Everything is computed in km and km²; the ? sheet only changes what is shown (areas,
 // densities, the point radius, the scale bar and the exported image). Remembered.
@@ -383,7 +390,7 @@ map.on("load", () => {
     setDrawActive(false);
     clearCircle();
     const feature = draw.getSnapshotFeature(id);
-    if (feature?.geometry?.type === "Polygon") queryPopulation(feature.geometry);
+    if (feature?.geometry?.type === "Polygon") queryPopulation(roundShape(feature.geometry));
   });
 
   setStatus(DEBUG ? BACKEND : "");
@@ -536,7 +543,7 @@ function addCorner(lngLat, pt) {
 
 function finishSketch() {
   if (!sketch || sketch.length < 3) return;
-  const geometry = { type: "Polygon", coordinates: [[...sketch, sketch[0]]] };
+  const geometry = roundShape({ type: "Polygon", coordinates: [[...sketch, sketch[0]]] });
   endSketch(geometry);
   clearCircle();
   queryPopulation(geometry);
@@ -697,6 +704,223 @@ function restoreCount() {
     map.getSource(SKETCH_SOURCE)?.setData({ type: "FeatureCollection", features: [feature] });
     queryPopulation(kept.geometry);
   }
+}
+
+// ---- shareable link (F-05) -------------------------------------------------------
+// A link opens the same count for whoever it is sent to, counted in their own browser:
+//   #country=CMR   #continent=Africa   #circle=<lat>,<lng>,<km>   #shape=<corners>
+// each with &detail=normal or &detail=fine, as the count was made at one of them. The detail
+// comes last and a shape or circle needs it: a link cut short (a chat app's line, a hand
+// copy) then never counts a smaller circle or part of a shape, but says it cannot be opened.
+// A country or continent cut short names no place, which also says so.
+// <corners> is the outline's corners in millionths of a degree, each the step from the one
+// before (zigzag varints, base64url), without the corner that closes the ring. Drawn
+// corners and picked points are kept to a millionth of a degree (about 11 cm) as they are
+// made, so a link holds them exactly and counts the same number. A count a link cannot hold
+// exactly (a row of a file, an outline from somewhere else) offers no link.
+const LINK_SCALE = 1e6;
+const LINK_MAX_CHARS = 16000; // ~2,000 corners; a drawn shape has tens
+const toMicro = (v) => Math.round(v * LINK_SCALE);
+const roundCoord = (v) => toMicro(v) / LINK_SCALE;
+const roundShape = (g) => ({
+  type: "Polygon",
+  coordinates: g.coordinates.map((ring) => ring.map(([x, y]) => [roundCoord(x), roundCoord(y)])),
+});
+
+function packRing(ring) {
+  const [first, last] = [ring[0], ring.at(-1)];
+  if (ring.length < 4 || first[0] !== last[0] || first[1] !== last[1]) return null;
+  const bytes = [];
+  let px = 0;
+  let py = 0;
+  for (const [x, y] of ring.slice(0, -1)) {
+    const [mx, my] = [toMicro(x), toMicro(y)];
+    for (const step of [mx - px, my - py]) {
+      let z = step < 0 ? -2 * step - 1 : 2 * step;
+      while (z >= 128) {
+        bytes.push((z % 128) + 128);
+        z = Math.floor(z / 128);
+      }
+      bytes.push(z);
+    }
+    [px, py] = [mx, my];
+  }
+  let text = "";
+  for (const b of bytes) text += String.fromCharCode(b);
+  return btoa(text).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
+function unpackRing(code) {
+  if (!/^[A-Za-z0-9_-]+$/.test(code)) return null;
+  let text;
+  try {
+    text = atob(code.replace(/-/g, "+").replace(/_/g, "/"));
+  } catch (_) {
+    return null;
+  }
+  const steps = [];
+  let z = 0;
+  let scale = 1;
+  for (let i = 0; i < text.length; i++) {
+    const b = text.charCodeAt(i);
+    z += (b % 128) * scale;
+    if (b >= 128) {
+      scale *= 128;
+      if (scale > 2 ** 35) return null;
+      continue;
+    }
+    steps.push(z % 2 ? -(z + 1) / 2 : z / 2);
+    z = 0;
+    scale = 1;
+  }
+  if (scale !== 1 || steps.length % 2 || steps.length < 6) return null;
+  const ring = [];
+  let [mx, my] = [0, 0];
+  for (let i = 0; i < steps.length; i += 2) {
+    mx += steps[i];
+    my += steps[i + 1];
+    if (Math.abs(my) > 90 * LINK_SCALE || Math.abs(mx) > 540 * LINK_SCALE) return null;
+    ring.push([mx / LINK_SCALE, my / LINK_SCALE]);
+  }
+  ring.push(ring[0]);
+  return ring;
+}
+
+// What a link names: {country}, {center, km} or {geometry}, with its detail; null if it
+// names nothing Tally can count.
+function readLink(text) {
+  let q;
+  try {
+    q = new URLSearchParams(text);
+  } catch (_) {
+    return null;
+  }
+  const detailAsked = q.get("detail");
+  const level = Object.hasOwn(DETAIL_STEP, detailAsked ?? "") ? detailAsked : null;
+  if (detailAsked !== null && !level) return null;
+  const country = q.get("country");
+  const continent = q.get("continent");
+  const circleText = q.get("circle");
+  const shape = q.get("shape");
+  if (country !== null) return /^[A-Z]{3}$/.test(country) ? { country, detail: level } : null;
+  if (continent !== null) return continent ? { country: `continent:${continent}`, detail: level } : null;
+  if ((circleText !== null || shape !== null) && !level) return null;
+  if (circleText !== null) {
+    const parts = circleText.split(",");
+    if (parts.length !== 3 || parts.some((v) => !/^-?\d+(\.\d+)?$/.test(v))) return null;
+    const [lat, lng, km] = parts.map(Number);
+    const ok = Math.abs(lat) <= 90 && Math.abs(lng) <= 180 && km >= RADIUS_KM_MIN && km <= RADIUS_KM_MAX;
+    return ok ? { center: [lng, lat], km, detail: level } : null;
+  }
+  if (shape !== null) {
+    const ring = shape.length <= LINK_MAX_CHARS ? unpackRing(shape) : null;
+    return ring ? { geometry: { type: "Polygon", coordinates: [ring] }, detail: level } : null;
+  }
+  return null;
+}
+
+// The link for what is counted now, or null when a link could not reopen exactly it.
+function linkFor() {
+  if (!lastResult || fileSet?.selected != null) return null;
+  let what;
+  if (lastCountry) {
+    what = lastCountry.startsWith("continent:")
+      ? `continent=${encodeURIComponent(lastCountry.slice("continent:".length))}`
+      : `country=${lastCountry}`;
+  } else if (radiusCenter) {
+    what = `circle=${radiusCenter[1]},${radiusCenter[0]},${radiusKm}`;
+  } else if (lastGeometry?.type === "Polygon" && lastGeometry.coordinates.length === 1) {
+    const code = packRing(lastGeometry.coordinates[0]);
+    if (!code || code.length > LINK_MAX_CHARS) return null;
+    what = `shape=${code}`;
+  } else return null;
+  const text = `${what}&detail=${detail}`;
+  // Only a link that reads back to exactly this count is offered.
+  const back = readLink(text);
+  const same = lastCountry
+    ? back?.country === lastCountry
+    : radiusCenter
+      ? back?.center?.[0] === radiusCenter[0] && back.center[1] === radiusCenter[1] && back.km === radiusKm
+      : JSON.stringify(back?.geometry?.coordinates) === JSON.stringify(lastGeometry.coordinates);
+  return same ? `${location.origin}${location.pathname}#${text}` : null;
+}
+
+// A phone shares through its own sheet (Messages, Mail, AirDrop, Copy...), behind the share
+// icon every app uses; elsewhere the button copies the link, and says so.
+const SHARE_SHEET = TOUCH && typeof navigator.share === "function";
+// The attribute, not .hidden: an <svg> is not an HTML element and has no such property.
+for (const [id, on] of [["sheet", SHARE_SHEET], ["copy", !SHARE_SHEET]]) {
+  $(`share-icon-${id}`).toggleAttribute("hidden", !on);
+  $(`share-text-${id}`).toggleAttribute("hidden", !on);
+}
+
+function showShare() {
+  $("share").hidden = !linkFor();
+  $("share-url").hidden = true;
+  $("share-done").hidden = true;
+}
+
+let shareDoneTimer = null;
+$("share-link").addEventListener("click", async () => {
+  const url = linkFor();
+  if (!url) return showShare();
+  if (SHARE_SHEET) {
+    // The link alone: with words beside it, an iPhone's Copy copies both, and the address
+    // bar searches for the sentence instead of opening the page.
+    try {
+      await navigator.share({ url });
+      return;
+    } catch (err) {
+      if (err?.name === "AbortError") return;
+    }
+  }
+  try {
+    await navigator.clipboard.writeText(url);
+    $("share-url").hidden = true;
+    $("share-done").hidden = false;
+    clearTimeout(shareDoneTimer);
+    shareDoneTimer = setTimeout(() => ($("share-done").hidden = true), 4000);
+  } catch (_) {
+    // No clipboard (an older browser, or the page not allowed it): show the link to copy.
+    const box = $("share-url");
+    box.value = url;
+    box.hidden = false;
+    box.focus();
+    box.select();
+  }
+});
+
+// Opens the count a link names, once the country picker is filled. True if the page was
+// opened from a link, whether or not it could be counted.
+function openShared() {
+  if (!SHARED) return false;
+  const link = readLink(SHARED);
+  if (!link) {
+    setStatus(t("link.bad"), true);
+    return true;
+  }
+  if (link.detail && link.detail !== detail) setDetail(link.detail, { remember: false });
+  if (link.country) {
+    const known = [...$("country-pick").options].some((o) => o.value === link.country);
+    if (!known) {
+      setStatus(t("link.noPlace"), true);
+      return true;
+    }
+    setMode("country", { remember: false });
+    queryCountry(link.country, { frame: true });
+  } else if (link.center) {
+    setMode("radius", { remember: false });
+    radiusCenter = link.center;
+    radiusKm = link.km;
+    showRadius();
+    queryRadius();
+  } else {
+    setMode("shape", { remember: false });
+    const feature = { type: "Feature", properties: {}, geometry: link.geometry };
+    map.getSource(SKETCH_SOURCE)?.setData({ type: "FeatureCollection", features: [feature] });
+    queryPopulation(link.geometry);
+  }
+  return true;
 }
 
 $("update-reload").addEventListener("click", () => {
@@ -890,7 +1114,8 @@ map.on("click", (e) => {
   setPicking(false);
   // On a copy of the world beside the first, a click reads 373.258°: a place is said once.
   const { lng, lat } = e.lngLat.wrap();
-  radiusCenter = [lng, lat];
+  // Kept to a millionth of a degree, as a link carries it (F-05).
+  radiusCenter = [roundCoord(lng), roundCoord(lat)];
   queryRadius();
 });
 
@@ -1279,7 +1504,7 @@ async function showStaticData() {
   // A count kept across a reload comes back once the picker is filled (a country needs it).
   fillPicker()
     .catch((err) => console.warn("country picker:", err))
-    .finally(restoreCount);
+    .finally(() => openShared() || restoreCount());
   checkWorker();
 }
 
@@ -1372,10 +1597,11 @@ try {
   if (localStorage.getItem("detail") in DETAIL_STEP) detail = localStorage.getItem("detail");
 } catch (_) {}
 
-function setDetail(level) {
+// `remember` is false for a level a shared link asks for: it is the link's, not the visitor's.
+function setDetail(level, { remember = true } = {}) {
   detail = level;
   try {
-    localStorage.setItem("detail", level);
+    if (remember) localStorage.setItem("detail", level);
   } catch (_) {}
   for (const b of document.querySelectorAll(".seg[data-detail]")) {
     const on = b.dataset.detail === level;
@@ -1594,6 +1820,7 @@ function render(res) {
 
   $("result").hidden = false;
   $("panel").classList.add("has-result");
+  showShare();
   // A total that leaves a country out must say so: it is a floor, not an answer.
   if (res.missing?.length) {
     const left = res.missing_iso3?.map((c, i) => placeName(c, res.missing[i])) ?? res.missing;
