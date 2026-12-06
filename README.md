@@ -165,6 +165,7 @@ All are downloaded from their publishers when you build; none needs an account o
 make verify COUNTRIES="CMR"     # the country's total from its outline, reconciled exactly;
                                 # and people in the right places, against city locations
 make browser-setup              # once: the headless Chromium the browser checks use
+make flow-check                 # one user flow on the app as it is now: run before every commit
 make site && make parity        # the browser's answers equal the Python resolver's
 make countries-check            # every country in dist/, and the page's memory use
 make files-check                # real files through the File tab, each row checked

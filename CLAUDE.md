@@ -191,6 +191,9 @@ Always run uv as `UV_CACHE_DIR=.uv-cache uv ...` (the cache lives in `./.uv-cach
   on a local port inside the process.
 - Files: `UV_CACHE_DIR=.uv-cache uv run --group browser python scripts/browser_files.py [--dist DIR]`
   (`make files-check`; needs CMR and FJI in the build).
+- Before every commit: the `verify` skill (`.claude/skills/verify/`): `make check`, then
+  `UV_CACHE_DIR=.uv-cache make flow-check` (`scripts/browser_flow.py [--dist DIR]`: builds
+  `web/` with CMR afresh, clicks through one user flow, reports each step).
 - Links: `UV_CACHE_DIR=.uv-cache uv run --group browser python scripts/browser_links.py [--dist DIR]`
   (`make links-check`; needs CMR, and all of Africa for the continent case).
 - Verify: `UV_CACHE_DIR=.uv-cache uv run python scripts/verify_country.py --country CMR`

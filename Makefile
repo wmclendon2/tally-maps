@@ -45,6 +45,9 @@ browser-setup: ## Install the browser checks' headless Chromium (once)
 	uv sync --group browser
 	uv run --group browser playwright install chromium
 
+flow-check: ## One user flow on the app as it is now, step by step: run before every commit (needs browser-setup and CMR's pack)
+	uv run --group browser python scripts/browser_flow.py
+
 parity: ## Compare the browser's answers with the Python resolver (needs browser-setup and a built dist/)
 	uv run --group browser python scripts/browser_parity.py
 

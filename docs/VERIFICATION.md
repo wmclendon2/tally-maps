@@ -8,6 +8,7 @@ the built packs in `data/packs/` (or a built `dist/`), and the overlap audit the
 | --- | --- | --- |
 | Country totals | `verify_country.py` | Lost or double-counted people, broken packs |
 | City positions | `verify_cities.py` | Shifted, flipped or misregistered rasters |
+| User flow | `browser_flow.py` | A change that breaks the main path: drawing, counting, Fine, saving, sharing |
 | Browser parity | `browser_parity.py` | `static.js` drifting from `ingest/resolve.py` |
 | Country picker and memory | `browser_countries.py` | Wrong country totals in the browser, memory growth |
 | Files | `browser_files.py` | A format misread, a row dropped or wrong, a saved file disagreeing with the list |
@@ -185,6 +186,22 @@ build. **Baseline (2026-11-05, 5 countries):** 500 adjoining shapes in Cameroon 
 9.1 s with the page holding 19 MB, summing to 23,343,979, exactly the whole box at their level
 (res 8). The same box counted whole, at res 5, reads 23,882,989, 2.3% higher: res 8 and res 9
 agree to 0.011%, so the list is the better number.
+
+## User flow
+
+```bash
+uv run --group browser python scripts/browser_flow.py [--dist DIR]
+```
+
+The check to run before every commit (`make flow-check`; the `verify` skill runs it with
+`make check`). Without `--dist` it builds the app as it is now, `web/` and Cameroon, into a
+fresh folder, so it never tests an old `dist/`. Then it does what a person does: opens Tally,
+draws a shape over Yaounde with the mouse, reads the count (not 0, matching the panel, with
+"(est.)" and hexagons), switches to Fine, saves the count as CSV, copies the link and opens
+it in a new tab. Every count is checked against `ingest/resolve.py`. It reports each step as
+passed, broken (with why, and a screenshot) or skipped because a step it needs broke; any
+page error breaks the step it happened in. **Baseline (2026-12-05):** 126,421 people at
+Normal (957 hexagons), 126,836 at Fine (2,699), all 7 steps in about 17 s.
 
 ## Links
 
