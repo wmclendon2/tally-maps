@@ -62,12 +62,22 @@ def _geometry(geojson: dict) -> dict:
     return {"type": t, "coordinates": _wrap_longitudes(geojson["coordinates"])}
 
 
+def cover(geometry: dict, res: int) -> list[str]:
+    """Cells whose centers lie inside the shape, each once.
+
+    h3 fills a MultiPolygon part by part and lists a cell once per part that holds it, so
+    where parts overlap (a file's "nested shells": one part drawn inside another) the cell
+    would be counted twice. static.js's cover() joins the parts the same way, in a Set.
+    """
+    return list(dict.fromkeys(h3.geo_to_cells(geometry, res)))
+
+
 def polygon_area_km2(geometry: dict) -> float:
     """Rough area from a coarse H3 cover; only used to pick a resolution."""
     # Res 3 cells (~12,000 km^2) on the polygon, plus its boundary cells, over-estimate
     # small polygons badly, so refine: take the finest res whose cover stays small.
     for res in range(MIN_RESOLUTION, 10):
-        cells = h3.geo_to_cells(geometry, res)
+        cells = cover(geometry, res)
         n = len(cells)
         if n >= 20 or res == 9:
             return sum(h3.cell_area(c, "km^2") for c in cells) if n else 0.0
@@ -89,9 +99,7 @@ def auto_resolution(geometry: dict, base_resolution: int, area_km2: float) -> in
     the estimate is verified against an actual cover and stepped coarser if it was wrong.
     """
     resolution = choose_resolution(area_km2, base_resolution, AUTO_TARGET_CELLS)
-    while resolution > MIN_RESOLUTION and len(h3.geo_to_cells(geometry, resolution)) > (
-        AUTO_TARGET_CELLS
-    ):
+    while resolution > MIN_RESOLUTION and len(cover(geometry, resolution)) > AUTO_TARGET_CELLS:
         resolution -= 1
     return resolution
 
@@ -122,7 +130,7 @@ def resolve(
         if not 0 <= detail <= MAX_DETAIL:
             raise ValueError(f"detail must be between 0 and {MAX_DETAIL}")
         resolution = min(auto_resolution(geometry, base_resolution, area) + detail, base_resolution)
-    cells = h3.geo_to_cells(geometry, resolution)
+    cells = cover(geometry, resolution)
     if len(cells) > max_cells:
         # Never quietly answer at a different resolution than the one asked for: the caller
         # would get a coarser number with no way to tell, and "Fine" would silently become

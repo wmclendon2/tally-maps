@@ -51,6 +51,23 @@ def test_resolve_feature_and_multipolygon_and_tiny():
         resolve({"type": "Point", "coordinates": [0, 0]}, 9)
 
 
+def test_overlapping_parts_count_each_cell_once():
+    """Two squares over Yaoundé that overlap by half are the rectangle they cover: h3 lists
+    a cell once per part, which counted the overlap's people twice (2,566 cells for 1,927;
+    3.9 M people where the app, which joins the parts, says 2.7 M)."""
+
+    def square(w, e):
+        return [[[w, 3.82], [e, 3.82], [e, 3.92], [w, 3.92], [w, 3.82]]]
+
+    both = {"type": "MultiPolygon", "coordinates": [square(11.45, 11.55), square(11.5, 11.6)]}
+    whole = {"type": "Polygon", "coordinates": square(11.45, 11.6)}
+    for detail in (0, 1):
+        r = resolve(both, 9, detail=detail)
+        assert len(r.cells) == len(set(r.cells))
+        assert r.cells == resolve(whole, 9, detail=detail).cells
+    assert len(resolve(both, 9, resolution=9).cells) == 1927
+
+
 def test_over_budget_refuses_instead_of_answering_coarser():
     """Silently dropping a level would hand back a smaller number with no way to tell."""
     with pytest.raises(TooManyCells) as exc:
