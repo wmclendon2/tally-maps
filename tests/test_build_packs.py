@@ -280,9 +280,10 @@ def test_data_version_skips_worldpop_release_names():
 def test_worldpop_countries_come_from_worldpop_and_are_credited():
     from build_packs import attribution, source_for
 
-    for iso3 in ("jey", "CAN", "GRL"):
+    for iso3 in ("jey", "CAN", "GRL", "CMR", "USA"):
         assert source_for(iso3) == "worldpop_100m"
-    assert source_for("CMR") == "meta_hrsl"
+    for iso3 in ("FSM", "PLW", "WLF"):  # islands where Meta's maps are kept (F-36)
+        assert source_for(iso3) == "meta_hrsl"
     names = [a["name"] for a in attribution({"meta_hrsl", "worldpop_100m"})]
     assert names[:2] == ["Meta Data for Good", "WorldPop"]
 
@@ -303,9 +304,10 @@ def test_a_place_added_to_a_country_is_clipped_to_its_own_outline_or_the_country
 def test_a_place_added_to_a_country_is_credited_in_its_pack_and_catalog(tmp_path):
     from build_packs import pack_source, source_for
 
-    # Norfolk Island's WorldPop people go into Australia's Meta pack, not a pack of its own.
-    assert pack_source("AUS") == "meta_hrsl, worldpop_100m"
-    assert pack_source("CMR") == "meta_hrsl" and pack_source("CAN") == "worldpop_100m"
+    # Norfolk Island's people go into Australia's pack, not a pack of its own; both are
+    # WorldPop's, so the source is named once.
+    assert pack_source("AUS") == "worldpop_100m"
+    assert pack_source("FSM") == "meta_hrsl" and pack_source("CAN") == "worldpop_100m"
     assert source_for("NFK") == "meta_hrsl"  # never built as a country
     files, entry = build_country("CMR", "meta_hrsl, worldpop_100m", pyramid(CMR), FEATURES, "2020")
     assert read(files[0])[0]["source"] == "meta_hrsl, worldpop_100m"  # app.js sourceKeys

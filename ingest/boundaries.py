@@ -17,7 +17,7 @@ import inspect
 import json
 from pathlib import Path
 
-from ingest.config import BOUNDARY_DIR, DATA_DIR, WORLDPOP_COUNTRIES
+from ingest.config import BOUNDARY_DIR, DATA_DIR, META_COUNTRIES, WORLDPOP_COUNTRIES
 from ingest.fetch import get_bytes
 
 API = "https://www.geoboundaries.org/api/current/gbOpen/{iso3}/ADM{adm}/"
@@ -102,9 +102,11 @@ GEOBOUNDARIES_CODE = {"KOS": "XKX"}
 # at the other units (the outline drawn still is): Natural Earth's line across St Martin
 # put 12,285 of Sint Maarten's people in Saint-Martin's unit and 761 the other way, so
 # each clip lost them (2026-10-22). Degrees, not a distance: 0.1 deg of longitude is
-# 5.5 km at 60 deg N. Taken from WORLDPOP_COUNTRIES, so a new one is grown too.
+# 5.5 km at 60 deg N. Taken from WORLDPOP_COUNTRIES, so a new one is grown too, and from
+# META_COUNTRIES, islands with no neighbor's people in reach.
 CLIP_GROW_DEG = {
-    iso3: ADM0_FROM_NATURAL_EARTH.get(iso3, 0.1) for iso3 in sorted(WORLDPOP_COUNTRIES)
+    iso3: ADM0_FROM_NATURAL_EARTH.get(iso3, 0.1)
+    for iso3 in sorted(WORLDPOP_COUNTRIES | META_COUNTRIES)
 }
 
 # WorldPop countries whose geoBoundaries outline is too coarse to clip by even grown: the
@@ -358,11 +360,22 @@ def grown(geom, deg: float):
     """geom grown by deg degrees, from GROWN_CACHE when it was grown before."""
     import shapely
 
-    key = hashlib.sha256(shapely.to_wkb(geom) + repr(deg).encode()).hexdigest()[:20]
+    key = hashlib.sha256(shapely.to_wkb(geom) + repr(deg).encode() + b"s1").hexdigest()[:20]
     path = GROWN_CACHE / f"{key}.wkb"
     if path.exists():
         return shapely.from_wkb(path.read_bytes())
-    out = geom.buffer(deg, quad_segs=4)
+    # Simplified by a hundredth of the grow first (about 100 m for 0.1 deg): the result
+    # still holds everything within 99% of the grow of the true outline, and a detailed
+    # coast (Australia's) grows in a few hundred MB, not over 12 GB.
+    # A crowd of islets in a small box (the Turks and Caicos: 2,408 in 1 deg2) grows each
+    # ring over hundreds of others (9 GB and rising); grown a tenth first, they merge into
+    # a few blobs (13), and grows add up, so the rest of the grow follows (0.3 GB, 4 s).
+    w, s, e, n = geom.bounds
+    if shapely.get_num_geometries(geom) / max((e - w) * (n - s), 1.0) > 500:
+        parts = shapely.get_parts(geom)
+        geom = shapely.union_all(shapely.buffer(parts, deg / 10, quad_segs=4))
+        deg = deg * 0.9
+    out = geom.simplify(deg / 100, preserve_topology=True).buffer(deg, quad_segs=4)
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(f".{id(out)}.tmp")
     tmp.write_bytes(shapely.to_wkb(out))

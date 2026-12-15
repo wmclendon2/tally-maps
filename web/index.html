@@ -33,9 +33,9 @@
   <link rel="icon" href="icons/icon-192.png" type="image/png">
   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
   <link rel="stylesheet" href="vendor/maplibre-gl@5.24.0/maplibre-gl.css">
-  <link rel="stylesheet" href="style.css?v=79">
+  <link rel="stylesheet" href="style.css?v=80">
   <!-- The interface's languages (F-01): first, so the strings load while the map does. -->
-  <script src="i18n.js?v=79"></script>
+  <script src="i18n.js?v=80"></script>
 </head>
 <body>
   <div id="map"></div>
@@ -330,11 +330,12 @@
 
       <section class="sheet-section">
         <h3 data-i18n="about.sourcesTitle">Where the numbers come from</h3>
-        <p data-i18n="about.sources1">Most figures come from Meta's population maps, which spread each country's census over the buildings seen in satellite images, in squares about 30 meters across. For 38 places Meta leaves out, including China, Russia, Pakistan and Canada, Tally uses WorldPop's maps, in squares about 100 meters across. A country's count says which it uses. Most figures describe 2018 to 2020.</p>
+        <p data-i18n="about.sources1">Tally's figures come from WorldPop's population maps, which spread each country's census over the buildings and settlements seen from space, in squares about 100 meters across. Three island territories, Micronesia, Palau, and Wallis and Futuna, use Meta's maps instead, in squares about 30 meters across, as they match those islands' censuses better. A country's count says which it uses. The figures describe 2020. Before December 2026 most countries used Meta's maps, so a count saved earlier may differ.</p>
+        <p data-i18n="about.sourcesThin">Where almost nobody lives, as in parks, deserts and forests, WorldPop's maps spread a few people thinly, under one per square kilometer. So an area with no homes can still show some people: up to a few hundred in a 10 km circle.</p>
         <p data-i18n="about.sources2">Tally adds those squares up into hexagons, and counts the hexagons whose center is inside your area. Fine hexagons follow its edge more closely.</p>
         <details class="sheet-more">
           <summary data-i18n="about.sourcesMore">Borders and whole numbers</summary>
-          <p data-i18n="about.sourcesBorders">Country outlines come from geoBoundaries. Where two neighbors' outlines overlap, the overlap is split along the border of geoBoundaries' world map, so no one is counted in both countries. Where both countries' maps hold only their own people, as WorldPop's do, there is no one to split: both keep the overlap.</p>
+          <p data-i18n="about.sourcesBorders">Country outlines come from geoBoundaries. WorldPop cuts each country's map at the borders drawn by the US State Department, so each holds only its own people: where two neighbors' outlines overlap, no one is counted in both countries.</p>
           <p data-i18n="about.sources3">Each hexagon holds a whole number of people. Where people live thinly, each person is placed in the likeliest hexagon nearby rather than split into fractions.</p>
         </details>
       </section>
@@ -382,16 +383,15 @@
         <h3 data-i18n="about.creditsTitle">Sources and credits</h3>
         <dl class="credits">
           <dt data-i18n="about.creditPopulation">Population</dt>
-          <dd data-i18n-html="about.creditPopulationText"><a href="https://ai.meta.com/ai-for-good/datasets/high-resolution-population-density-maps/"
+          <dd data-i18n-html="about.creditPopulationText"><a href="https://www.worldpop.org/" target="_blank" rel="noopener">WorldPop</a>,
+            University of Southampton (CC BY 4.0).
+            <a href="https://ai.meta.com/ai-for-good/datasets/high-resolution-population-density-maps/"
                  target="_blank" rel="noopener">Meta Data for Good</a> and CIESIN, Columbia
-            University (CC BY 4.0).
-            <a href="https://www.worldpop.org/" target="_blank" rel="noopener">WorldPop</a>,
-            University of Southampton (CC BY 4.0).</dd>
+            University (CC BY 4.0), for Micronesia, Palau, and Wallis and Futuna.</dd>
           <dt data-i18n="about.creditOutlines">Outlines</dt>
-          <dd data-i18n-html="about.creditOutlinesText"><a href="https://www.geoboundaries.org/" target="_blank" rel="noopener">geoBoundaries</a>,
-            and its CGAZ world map where outlines overlap (CC BY 4.0). Each country's outline
-            comes from a source with its own open license, often OpenStreetMap (ODbL), as
-            geoBoundaries lists for each country.
+          <dd data-i18n-html="about.creditOutlinesText"><a href="https://www.geoboundaries.org/" target="_blank" rel="noopener">geoBoundaries</a>
+            (CC BY 4.0). Each country's outline comes from a source with its own open license,
+            often OpenStreetMap (ODbL), as geoBoundaries lists for each country.
             <a href="https://www.naturalearthdata.com/" target="_blank" rel="noopener">Natural Earth</a>
             (public domain).</dd>
           <dt data-i18n="about.creditMap">Map</dt>
@@ -421,8 +421,8 @@
   <script src="vendor/h3-js@4.5.0/h3-js.umd.js"></script>
   <script src="vendor/terra-draw@1.34.0/terra-draw.umd.js"></script>
   <script src="vendor/terra-draw-maplibre-gl-adapter@1.4.1/terra-draw-maplibre-gl-adapter.umd.js"></script>
-  <script src="static.js?v=79"></script>
-  <script src="files.js?v=79"></script>
-  <script src="app.js?v=79"></script>
+  <script src="static.js?v=80"></script>
+  <script src="files.js?v=80"></script>
+  <script src="app.js?v=80"></script>
 </body>
 </html>

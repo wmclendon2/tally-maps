@@ -8,8 +8,8 @@ numbers in a browser, not by reading gigabytes of raster.
                      prepared once (scripts/build_packs.py)                  per question
  ┌──────────────────────────────────────────────────────────────────┐   ┌──────────────┐
  GeoTIFF ─clip to outline─▶ H3 cells, res 9 ─roll up─▶ res 8..3 ─▶ country packs ─▶ browser
- (Meta 30 m,                (sum per cell)                         (static files)   (h3-js sums)
-  WorldPop 100 m)
+ (WorldPop 100 m,           (sum per cell)                         (static files)   (h3-js sums)
+  Meta 30 m for 3)
 ```
 
 There is no server and no database. `scripts/build_static.py` writes `dist/`: the app in
@@ -19,50 +19,61 @@ browser downloads the parts of the packs a question needs and answers it with
 
 ## Data
 
-**Population.** Meta's [High Resolution Population Density Maps][hrsl] (30 m, CC BY 4.0),
-from the Humanitarian Data Exchange. `ingest/hdx.py` finds each country's
-general-population GeoTIFF through the HDX CKAN API and needs no key. Meta covers 196
-countries and territories. Where Meta has no usable file, [WorldPop][worldpop] 100 m is used
-(`ingest/worldpop_hub.py`) for 38 places (`ingest/config.WORLDPOP_COUNTRIES`): China,
-Russia, Pakistan, Canada, Iran and the others Meta has no file for, and Jersey, whose Meta
-file has no data over the island. WorldPop's files hold only their own country's people
-(cut at LSIB), so a WorldPop country's clip is its outline grown 0.1° (about 10 km
-north-south, less east-west far from the equator), which takes in the coast and border
-towns a coarse outline cuts off, and the overlap split below cuts it at each built
-neighbor. Each pack records its source, so the app can say which one a number came from.
+**Population.** [WorldPop][worldpop] Global2 (release R2025A, constrained, 100 m, year
+2020, CC BY 4.0) for 230 countries and territories (`ingest/config.WORLDPOP_COUNTRIES`,
+downloaded by `ingest/worldpop_hub.py`). Meta's [High Resolution Population Density
+Maps][hrsl] (30 m, CC BY 4.0) for three islands where WorldPop's maps are measured worse:
+Micronesia, Palau, and Wallis and Futuna (`META_COUNTRIES`); `ingest/hdx.py` finds their
+GeoTIFFs through the Humanitarian Data Exchange's CKAN API and needs no key. Until
+2026-12-15 Meta's maps were used for 195 countries and WorldPop's only where Meta had no
+usable file; the comparison that changed it (F-32) is in [VERIFICATION.md](VERIFICATION.md)
+and [DATA_SOURCES.md](DATA_SOURCES.md). Each pack records its source, so the app can say
+which one a number came from.
 
-**Outlines.** Meta's country files cover the country's whole bounding box, not its
-outline. Cameroon's file holds 106 million people, 79.6 million of whom live in Nigeria,
-Chad and other neighbors. Every raster is therefore clipped to the country's
-[geoBoundaries][gb] ADM0 outline (CC BY 4.0; GADM's license was avoided on purpose). Eleven
+**Outlines.** Every raster is clipped to the country's [geoBoundaries][gb] ADM0 outline
+(CC BY 4.0; GADM's license was avoided on purpose), grown 0.1° (about 10 km north-south,
+less east-west far from the equator; `boundaries.CLIP_GROW_DEG`). The outlines are
+generalized and often run inland of the coast: plain, they cut off 35.4 million people,
+much of Mumbai and all of central Buenos Aires among them. Growing them is safe because
+WorldPop's files hold only their own country's people (cut at LSIB), and the three Meta
+islands have no neighbor within reach; Meta's files cover a country's whole bounding box
+(Cameroon's holds 106 million people, 79.6 million of them in its neighbors), so a Meta
+country with a land border could not be grown. The outline drawn on the map, the no-data
+mask and the country's area stay the plain outline, the whole of it (before F-36 a Meta
+country's area was its outline less the overlaps it gave away; 100 areas moved, most by
+under 1%, India +4%, as its outline includes the Kashmir it claims). Eleven
 territories with no usable geoBoundaries outline (HKG, MAC, JEY, VIR, PCN, GRL, SXM, MAF,
 NFK, SPM, ESH) are clipped to Natural Earth's outline, grown slightly to catch the coast and cut at the neighbors
 (`ingest/boundaries.py`). Greenland's geoBoundaries coast runs inland of its towns and kept
-265 of its 55,581 people. Outlines write longitudes from −180 to 180, but Meta's grids for
-Fiji, Kiribati and New Zealand run on past 180 (to 181.8° for Fiji), so a raster that
-does is clipped against its outline moved by 360° as well (`raster.clip_for_grid`);
-without it, Fiji's Lau islands and New Zealand's Chatham Islands were left out.
+265 of its 55,581 people. Outlines write longitudes from −180 to 180, and so do WorldPop's
+grids, but Meta's for Fiji, Kiribati and New Zealand ran on past 180 (to 181.8° for Fiji),
+so a raster that does is clipped against its outline moved by 360° as well
+(`raster.clip_for_grid`); without it, Fiji's Lau islands and New Zealand's Chatham Islands
+were left out (F-37).
 
 **Overlaps.** Neighboring outlines come from different national sources and disagree
-about where a border runs, so they overlap in strips along it, and Meta's bounding-box
-files put the people there in both packs (1.67 million before the fix). So where two
-outlines overlap, the overlap is split along [geoBoundaries CGAZ][cgaz], a global set with
-no overlaps: the part in A's CGAZ unit goes to A, the part in B's to B, and the rest (in
-neither, or in a disputed unit of its own) to the side whose raster holds more people
-there. When CGAZ has no unit for one side (it folds Puerto Rico, Guam and other
-territories into their parent, whose raster is empty there), the whole overlap goes by
-people. Two rasters that each hold only their own people (any two WorldPop countries, and
-China with Hong Kong or Macau) can share ground without counting anyone twice, so their
-overlap is not cut: both keep it. Each raster is clipped to its outline minus what it gives
-away (`ingest/overlaps.py`). A place whose raster is added to another country's pack
-(Palestine's people in East Jerusalem, in Israel's; Norfolk Island's, in Australia's;
-`build_packs.ADDED_TO`) is clipped the same way, so the audit reads it as its own outline.
-Morocco's geoBoundaries outline holds all of Western Sahara, which is built on its own, so
-its drawn outline and area stop at 27°40′ N (`boundaries.outline_path`). Who gets the rest needs both rasters, so
-`scripts/split_overlaps.py` decides it once and checks it in as
-`reference/overlap_split.json`; a build reads CGAZ itself (162 MB, downloaded once,
-pinned to one release and checked by hash). CGAZ alone was not used for clipping: its simplified coasts would
-drop about 20 million people, and it has no unit for 25 of Tally's territories.
+about where a border runs, so they overlap in strips along it. A raster that holds only its
+own country's people can share that ground with its neighbor without counting anyone
+twice, so the overlap is not cut: both clips keep it (`overlaps.kept_by_both`). Every
+WorldPop file is like that, and since F-36 every land border is between two WorldPop
+countries, so no overlap is cut today; the overlap audit checks that no one is in both
+rasters of a pair. Meta's bounding-box files are not like that: with Meta's maps for most
+countries, the people in the strips were in both packs (1.67 million), so from F-30 until
+F-36 each overlap was split along [geoBoundaries CGAZ][cgaz], a global set with no
+overlaps: the part in A's CGAZ unit went to A, the part in B's to B, and the rest (in
+neither, or in a disputed unit of its own) to the side whose raster held more people there,
+or all of it by people when CGAZ has no unit for one side (it folds Puerto Rico, Guam and
+other territories into their parent). That rule stays in `ingest/overlaps.py` for any pair
+where one file could hold the other's people. `scripts/split_overlaps.py` records every
+pair once and checks it in as `reference/overlap_split.json`; the build still reads CGAZ
+(162 MB, downloaded once, pinned to one release and checked by hash), though it now cuts
+nothing. A place whose raster is added to another country's pack (Palestine's people in
+East Jerusalem, in Israel's; Norfolk Island's, in Australia's; `build_packs.ADDED_TO`) is
+clipped to the host's outline less what it gives away, so the audit reads it as its own
+outline. Morocco's geoBoundaries outline holds all of Western Sahara, which is built on its
+own, so its drawn outline and area stop at 27°40′ N (`boundaries.outline_path`). CGAZ alone
+was not used for clipping: its simplified coasts would drop about 20 million people, and it
+has no unit for 25 of Tally's territories.
 
 **Binning.** `ingest/raster.py` streams the raster window by window. Each populated pixel's
 center goes into the H3 cell that contains it, at a base resolution of 9 (about 0.1 km²).
@@ -113,8 +124,10 @@ The resolution is chosen per question (`web/static.js`, with the Python referenc
   H3 index order and cut at 16 MB of raw data (about 3 MB gzipped). A part answers any
   cell whose resolution-3 parent is in its `footprint`, so the client knows exactly which
   parts a shape needs with no outlines at all. A first count over São Paulo downloads one
-  part of Brazil, not the whole of it. Brazil has 6 parts, the USA 13 and India 16. All
-  233 countries come to 373 MB (198 were 412 MB before whole people, which compress better).
+  part of Brazil, not the whole of it. Brazil has 10 parts, the USA 14, India 16 and China
+  19. All 233 countries come to 463 MB from WorldPop (2026-12-15; 373 MB with Meta's maps,
+  whose people sit on fewer cells; 198 were 412 MB before whole people, which compress
+  better).
 - **Overviews.** A continent has one small pack holding only resolutions 3 and 4, its countries
   merged (`tier: "overview"`, 350 KB for all six), so the Country tab can show a continent with
   no country's download. `build_static.py` writes them for what it builds, and the catalog lists
@@ -225,7 +238,7 @@ and keeps every drawn shape on the device. Its Python resolution rule lives on a
 These are easy to break and hard to notice:
 
 - `web/static.js` and `ingest/resolve.py` implement the same rules. Change both together;
-  `scripts/browser_parity.py` checks 18 shapes in headless Chrome.
+  `scripts/browser_parity.py` checks 20 shapes in headless Chrome.
 - Bump the shell version in both `index.html` and `sw.js` on any change to `static.js`,
   `app.js`, `style.css`, `i18n.js`, `web/i18n/*.json` or `sw.js`.
 - Every word a person sees goes through `t()` with a key in `web/i18n/en.json`, and every
@@ -244,10 +257,11 @@ These are easy to break and hard to notice:
 | Decision | Why |
 | --- | --- |
 | H3, assigned by cell center | Hierarchical, so one roll-up serves every zoom; the center rule makes shapes partition cleanly |
-| Base resolution 9 | About 0.1 km², several source pixels per cell (30 m and 100 m data alike) |
+| Base resolution 9 | About 0.1 km², several source pixels per cell (about 11 at 100 m, 117 at 30 m) |
 | Clip at ingest, not at query | Each person belongs to exactly one country, so summing countries is always safe |
 | geoBoundaries for outlines | CC BY 4.0; GADM's license restricts redistribution and commercial use |
-| Overlaps split along CGAZ | Keeps each country's detailed outline; only the strips two outlines share change hands |
+| WorldPop for every country but three islands, 2020 (F-36) | Closer to census counts where it could be tested, maintained, the UN's latest totals, one method everywhere; Meta kept where WorldPop is measured worse and no shape can mix the two |
+| Clips grown 0.1°, overlaps kept by both | WorldPop's files hold only their own people, so a grown clip keeps the coast without taking a neighbor's; a pair whose files could share people would be split along CGAZ (F-30) |
 | Static packs, no server | Nothing to run but a web server, works offline, and nothing a visitor draws leaves the browser |
 | One pack per country, split by region | A first count downloads only the region it needs, and every file stays small |
 | A PWA, not a native app | One code base; installs on phones and desktops |

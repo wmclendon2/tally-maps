@@ -109,7 +109,7 @@ def catalog_countries() -> set[str]:
 
 
 def worldpop_countries() -> set[str]:
-    """Countries build_packs takes from WorldPop: Meta lacks them, or its file is unusable."""
+    """Countries build_packs takes from WorldPop: all but ingest.config.META_COUNTRIES."""
     from build_packs import SOURCE_FOR
 
     return {iso3 for iso3, source in SOURCE_FOR.items() if source == "worldpop_100m"}
@@ -258,7 +258,7 @@ def render(
     if absent_countries:
         draw.text(
             (pad, y),
-            f"No Meta data, not yet built from WorldPop ({len(absent_countries)} countries)",
+            f"Not built ({len(absent_countries)} countries)",
             font=head_f,
             fill=INK,
         )
@@ -283,8 +283,9 @@ def render(
             y += 21 * scale
     draw.text(
         (pad, y + 9 * scale),
-        "Population: Meta Data for Good High Resolution Population Density (CC BY 4.0) via HDX; "
-        "WorldPop (CC BY 4.0).  Outlines: Natural Earth (public domain).  Antarctica omitted.",
+        "Population: WorldPop (CC BY 4.0); Meta Data for Good High Resolution Population "
+        "Density (CC BY 4.0) for three islands.  Outlines: Natural Earth (public domain).  "
+        "Antarctica omitted.",
         font=small_f,
         fill=MUTED,
     )
@@ -304,7 +305,7 @@ def main(
 ) -> None:
     """Render docs/img/coverage-map.png: what the project can load, and what it has."""
     meta = catalog_countries()
-    worldpop = worldpop_countries() - meta
+    worldpop = worldpop_countries()
     available = meta | worldpop
     console.print(f"{len(meta)} countries in the Meta HDX catalog, {len(worldpop)} from WorldPop")
 
@@ -344,13 +345,12 @@ def write(
     known = set(continents.by_continent_members())
     absent_countries, absent_territories = continents.split_by_kind(known - available)
     console.print(
-        f"{len(absent_countries)} countries and {len(absent_territories)} territories "
-        "have no Meta raster and are not built from WorldPop"
+        f"{len(absent_countries)} countries and {len(absent_territories)} territories are not built"
     )
 
-    subtitle = f"{len(available) - len(worldpop)} countries available from Meta HRSL via HDX"
-    if worldpop:
-        subtitle += f", {len(worldpop)} from WorldPop"
+    subtitle = f"{len(worldpop)} countries and territories from WorldPop"
+    if available - worldpop:
+        subtitle += f", {len(available - worldpop)} from Meta HRSL"
     if show_loaded:
         subtitle += f"  ·  {len(have)} currently in this app instance"
     img = render(

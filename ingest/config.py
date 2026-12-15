@@ -38,25 +38,49 @@ SOURCES: dict[str, Source] = {
     "worldpop_100m": Source("worldpop_100m", 9, "worldpop_100m/{iso3}/*_100m_*.tif"),
 }
 
-# Countries built from WorldPop, whose Meta raster is unusable or missing. Meta's "Jersey"
-# file (jey_general_2020) has no data over Jersey at all: its 418 k people are Guernsey's
-# and Normandy's, and every pixel on the island is nodata (checked 2026-10-13). Meta has no
-# file at all for Canada or Greenland (2026-10-18), or for Iran, Myanmar, Afghanistan,
-# Yemen and North Korea (F-10 batch 2, 2026-10-20), or for the rest below (batches 3 and
-# 4, 2026-10-22). WorldPop's files are cut at LSIB, the US State Department's line, so each
-# holds only its own country's people: their clips are grown (boundaries.CLIP_GROW_DEG, or
-# a grown Natural Earth outline), and two of them never cut each other (ingest/overlaps.py).
+# Every country is built from WorldPop (Global2 R2025A, constrained, 100 m, 2020) except
+# META_COUNTRIES (decided 2026-12-15, F-36). Measured against Meta's maps for all 195
+# countries Meta covers, and against census counts where they exist (docs/VERIFICATION.md):
+# WorldPop was closer to the census in most places it could be tested, and Meta's files had
+# defects WorldPop does not (provinces misplaced in 13 countries, Alaska's towns empty, low
+# totals for Greece and the USA). WorldPop's files are cut at LSIB, the US State
+# Department's line, so each holds only its own country's people: every clip is grown
+# (boundaries.CLIP_GROW_DEG, or a grown Natural Earth outline), which takes in the coastal
+# cities and islands a plain outline cut off, and two WorldPop countries never cut each
+# other (ingest/overlaps.py). Meta's "Jersey" file has no data over Jersey, and Meta has no
+# file at all for 37 of these places (China, Russia, Pakistan, Canada, ...).
 WORLDPOP_COUNTRIES = frozenset(
     (
-        "JEY", "CAN", "GRL", "IRN", "MMR", "AFG", "YEM", "PRK",
-        # Disputed borders, split along CGAZ (F-30)
-        "CHN", "PAK", "RUS", "UKR", "AZE", "MAR", "ESH", "ISR", "PSE", "SYR", "SDN", "SSD",
-        "SOM", "CYP", "KOS", "VEN",
-        # Small places
-        "AND", "LUX", "IMN", "MNE", "CUB", "CUW", "SXM", "BMU", "FLK", "NIU", "BLM",
-        "MAF", "SPM", "ALA",
+        "ABW", "AFG", "AGO", "AIA", "ALA", "ALB", "AND", "ARE", "ARG", "ARM", "ASM",
+        "ATG", "AUS", "AUT", "AZE", "BDI", "BEL", "BEN", "BFA", "BGD", "BGR", "BHR",
+        "BHS", "BIH", "BLM", "BLR", "BLZ", "BMU", "BOL", "BRA", "BRB", "BRN", "BTN",
+        "BWA", "CAF", "CAN", "CHE", "CHL", "CHN", "CIV", "CMR", "COD", "COG", "COK",
+        "COL", "COM", "CPV", "CRI", "CUB", "CUW", "CYM", "CYP", "CZE", "DEU", "DJI",
+        "DMA", "DNK", "DOM", "DZA", "ECU", "EGY", "ERI", "ESH", "ESP", "EST", "ETH",
+        "FIN", "FJI", "FLK", "FRA", "FRO", "GAB", "GBR", "GEO", "GGY", "GHA", "GIN",
+        "GLP", "GMB", "GNB", "GNQ", "GRC", "GRD", "GRL", "GTM", "GUF", "GUM", "GUY",
+        "HKG", "HND", "HRV", "HTI", "HUN", "IDN", "IMN", "IND", "IRL", "IRN", "IRQ",
+        "ISL", "ISR", "ITA", "JAM", "JEY", "JOR", "JPN", "KAZ", "KEN", "KGZ", "KHM",
+        "KIR", "KNA", "KOR", "KOS", "KWT", "LAO", "LBN", "LBR", "LBY", "LCA", "LIE",
+        "LKA", "LSO", "LTU", "LUX", "LVA", "MAC", "MAF", "MAR", "MCO", "MDA", "MDG",
+        "MDV", "MEX", "MHL", "MKD", "MLI", "MLT", "MMR", "MNE", "MNG", "MNP", "MOZ",
+        "MRT", "MSR", "MUS", "MWI", "MYS", "MYT", "NAM", "NCL", "NER", "NGA", "NIC",
+        "NIU", "NLD", "NOR", "NPL", "NRU", "NZL", "OMN", "PAK", "PAN", "PCN", "PER",
+        "PHL", "PNG", "POL", "PRI", "PRK", "PRT", "PRY", "PSE", "PYF", "QAT", "REU",
+        "ROU", "RUS", "RWA", "SAU", "SDN", "SEN", "SGP", "SLB", "SLE", "SLV", "SMR",
+        "SOM", "SPM", "SRB", "SSD", "STP", "SUR", "SVK", "SVN", "SWE", "SWZ", "SXM",
+        "SYC", "SYR", "TCA", "TCD", "TGO", "THA", "TJK", "TKM", "TLS", "TON", "TTO",
+        "TUN", "TUR", "TUV", "TWN", "TZA", "UGA", "UKR", "URY", "USA", "UZB", "VCT",
+        "VEN", "VGB", "VIR", "VNM", "VUT", "WSM", "YEM", "ZAF", "ZMB", "ZWE",
     )
 )  # fmt: skip
+
+# Built from Meta's maps (30 m): islands where WorldPop is measured worse (Micronesia 33%
+# under its UN total, Wallis and Futuna 28% under, Palau 62% of its people in one
+# state). None has a land border, so no shape mixes the two sources there. Their clips
+# are grown like WorldPop's (boundaries.CLIP_GROW_DEG): no neighbor's people are within
+# reach, and their plain outlines cut off 3,454, 458 and 280 of Meta's own people.
+META_COUNTRIES = frozenset(("FSM", "PLW", "WLF"))
 
 
 def source_keys(source: str) -> list[str]:

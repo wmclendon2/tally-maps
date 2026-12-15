@@ -2082,7 +2082,7 @@ async function exportImage() {
     ctx.font = `400 12px ${UI_FONT}`;
     const credits = sourceKeys(res.source).map((k) => SOURCE_CREDITS[k]);
     ctx.fillText(
-      t("image.credits", { population: (credits.length ? credits : [SOURCE_CREDITS.meta_hrsl]).join("; ") }),
+      t("image.credits", { population: (credits.length ? credits : [SOURCE_CREDITS.worldpop_100m]).join("; ") }),
       PAD, H - 22,
     );
 

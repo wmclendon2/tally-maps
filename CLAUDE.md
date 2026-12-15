@@ -10,11 +10,12 @@ Read it before changing the pipeline, the pack format or the resolver.
 - **A static app, no server or database.** `scripts/build_packs.py` turns rasters into
   per-country packs in `data/packs/`; `scripts/build_static.py` writes `dist/` = `web/` +
   packs + the no-data mask; `web/static.js` answers in the browser; `web/files.js` reads a
-  file of shapes or points into rows for the File tab (F-02). All 196 Meta countries
-  have packs (Jersey's from WorldPop), plus 37 from WorldPop (233). `ingest/resolve.py` is the Python reference
+  file of shapes or points into rows for the File tab (F-02). 233 countries have
+  packs: 230 from WorldPop, 3 from Meta (since 2026-12-15, F-36). `ingest/resolve.py` is the Python reference
   for static.js's resolution rule. (API mode, PostGIS + FastAPI, was retired on 2026-10-15.)
-- Data: Meta HRSL 30 m via HDX (`ingest/hdx.py`), WorldPop 100 m where Meta has no data
-  (38 places, `ingest.config.WORLDPOP_COUNTRIES`; `ingest/worldpop_hub.py`; Norfolk Island's
+- Data: WorldPop Global2 R2025A constrained 100 m, year 2020 (`ingest/worldpop_hub.py`), for
+  every country but Micronesia, Palau, and Wallis and Futuna, which keep Meta HRSL 30 m via
+  HDX (`ingest.config.WORLDPOP_COUNTRIES` / `META_COUNTRIES`; `ingest/hdx.py`; Norfolk Island's
   people go in Australia's pack and the Palestinian Territories' in East Jerusalem in
   Israel's, `build_packs.ADDED_TO`), clipped to geoBoundaries ADM0
   (Natural Earth for HKG/MAC/JEY/VIR/PCN/GRL/SXM/MAF/SPM/ESH, Finland's ADM1 unit for ALA,
@@ -145,7 +146,9 @@ Read it before changing the pipeline, the pack format or the resolver.
   27°40′ N line (`boundaries.outline_path`). A place added to another's pack is clipped by
   `overlaps.added_clip_path` (the host's outline less what it gives away) and audited as
   `PLACE@HOST`. Clip keys (`overlaps.split_key`) cover the grow of the neighbors a clip
-  is cut at; grown outlines are cached in `data/boundaries/grown/`.
+  is cut at; grown outlines are cached in `data/boundaries/grown/`. The three Meta islands'
+  clips are grown too (no neighbor within reach). Growing a detailed coast or a crowd of
+  islets takes `boundaries.grown`'s two steps; a plain buffer needed 6-9 GB (AUS, TCA).
   geoBoundaries publishes outlines as CC BY 4.0, but each outline's source keeps its own
   license (85 of the 233 are ODbL, mostly OpenStreetMap; NOTICE.md lists them). Before building a new country, take it into the overlap
   split (below): Meta's bounding-box files can hold people inside a neighbor's claim
@@ -157,7 +160,8 @@ Read it before changing the pipeline, the pack format or the resolver.
   Aland): the no-data mask keeps an overlap gray unless the pack has >= 5 people/km2 there
   (`CLAIM_SHARE`, `MIN_DENSITY` in `build_static.py`).
 - Neighboring outlines overlap where their sources disagree (1.67 M people were in two
-  packs). Packs are clipped to `ingest/overlaps.clip_path` (the outline minus the overlaps
+  packs with Meta's files). With WorldPop on every side, every overlap is kept by both and
+  CGAZ cuts nothing today; the split stays for any pair with a Meta country. Packs are clipped to `ingest/overlaps.clip_path` (the outline minus the overlaps
   given away along CGAZ, cached in `data/boundaries/clip/`), not the raw outline. Who
   gets each overlap's rest is checked in (`reference/overlap_split.json`); a build reads
   CGAZ itself (`data/cgaz/`, 162 MB, pinned by commit and sha256; the line through the

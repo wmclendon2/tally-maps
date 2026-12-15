@@ -164,9 +164,10 @@ def test_an_outline_is_cut_where_a_place_takes_a_part_of_it(tmp_path, monkeypatc
     assert boundaries.outline_path("AAA") == src  # nothing taken from it
 
 
-def test_every_worldpop_country_has_its_clip_grown():
+def test_every_country_has_its_clip_grown():
     from ingest.boundaries import ADM0_FROM_NATURAL_EARTH, CLIP_GROW_DEG
-    from ingest.config import WORLDPOP_COUNTRIES
+    from ingest.config import META_COUNTRIES, WORLDPOP_COUNTRIES
 
-    assert set(CLIP_GROW_DEG) == WORLDPOP_COUNTRIES
+    assert not META_COUNTRIES & WORLDPOP_COUNTRIES
+    assert set(CLIP_GROW_DEG) == WORLDPOP_COUNTRIES | META_COUNTRIES
     assert CLIP_GROW_DEG["CAN"] == 0.1 and CLIP_GROW_DEG["GRL"] == ADM0_FROM_NATURAL_EARTH["GRL"]

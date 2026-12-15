@@ -6,8 +6,8 @@ Draw a shape on a map and see how many people live inside it, with a density hea
 
 - **Shape:** draw any polygon. **Radius:** everyone within a distance of a point.
   **Country:** a whole country or continent at once. **File:** every shape or point in a file you open.
-- 233 countries and territories, from 30 m population estimates (100 m for the 38 that
-  Meta's maps leave out, among them China, Russia, Pakistan, Canada and Iran).
+- 233 countries and territories, from WorldPop's 100 m population estimates for 2020
+  (Meta's 30 m maps for Micronesia, Palau, and Wallis and Futuna).
 - Runs entirely in your browser. Country data downloads on first use and stays available
   offline. Nothing you draw leaves your device.
 - Works on phones and installs as an app (PWA).
@@ -57,10 +57,9 @@ make demo     # builds Cameroon and the Central African Republic, then serves th
 
 Open **http://127.0.0.1:8081** in your browser. Press Ctrl-C in the terminal to stop.
 
-`make demo` downloads about 220 MB the first time (two population rasters of 24 and 32 MB,
-their country outlines and their neighbors', geoBoundaries' 162 MB world map that splits
-outlines where neighbors overlap, and Natural Earth's world map for the gray "no data"
-areas) and
+`make demo` downloads about 200 MB the first time (two population rasters of 25 and 10 MB,
+their country outlines and their neighbors', geoBoundaries' 162 MB world map, which the
+overlap step reads, and Natural Earth's world map for the gray "no data" areas) and
 takes a minute or two. Later runs reuse everything already downloaded or built.
 
 ### Other countries
@@ -72,14 +71,14 @@ make demo COUNTRIES="KEN TZA UGA"
 ```
 
 The app shows exactly the countries in that build. `docs/img/coverage.json` lists every
-country with data (`available`). `make catalog` lists Meta's catalog with each
-country's download size. 38 places have no usable Meta data (China, Russia, Pakistan,
-Canada, Iran and others; `ingest/config.py` lists them); they are built from WorldPop
-instead.
+country with data (`available`). Every country is built from WorldPop except Micronesia,
+Palau, and Wallis and Futuna, which use Meta's maps (`ingest/config.py` lists both;
+[docs/DATA_SOURCES.md](docs/DATA_SOURCES.md) says why). `make catalog` lists Meta's
+catalog with each country's download size.
 
-Each country is built in parallel with the others; large ones take a few minutes (Brazil
-about 2.5) and need up to ~4 GB of memory each. Most downloads are under 200 MB; the
-largest are India (780 MB) and the USA (1.1 GB). All of Meta's countries come to 6.4 GB.
+Each country is built in parallel with the others; large ones take a few minutes and
+several GB of memory each. All but a few downloads are under 200 MB; the largest are the
+USA (1.5 GB), China (920 MB) and India (760 MB). All countries come to about 10 GB.
 
 ### All the commands
 
@@ -88,7 +87,7 @@ largest are India (780 MB) and the USA (1.1 GB). All of Meta's countries come to
 | make | Runs | What it does |
 | --- | --- | --- |
 | `make setup` | `uv sync` | Installs Python and the libraries into `.venv/` |
-| `make catalog` | `uv run python -m ingest.hdx` | Lists every country with data, and its download size |
+| `make catalog` | `uv run python -m ingest.hdx` | Lists Meta's catalog (the three islands' source), and each download's size |
 | `make packs` | `uv run python scripts/build_packs.py --country CMR ...` | Downloads and builds data packs into `data/packs/` |
 | `make site` | `uv run python scripts/build_static.py --country CMR ...` | Builds the app into `dist/` (and any missing packs) |
 | `make serve` | `python3 -m http.server 8081 --directory dist --bind 127.0.0.1` | Serves `dist/` locally |
@@ -151,9 +150,9 @@ borders or territories.
 
 | Source | Used for | License |
 | --- | --- | --- |
-| [Meta High Resolution Population Density Maps][hrsl] via [HDX][hdx] | Population, 30 m | CC BY 4.0 |
-| [WorldPop](https://www.worldpop.org) | Population, 100 m, where Meta has no data (38 places, among them China, Russia, Pakistan, Canada and Iran) | CC BY 4.0 |
-| [geoBoundaries][gb] | Country outlines for clipping; its CGAZ set splits outlines that overlap | CC BY 4.0; each outline's source keeps its own open license (often OpenStreetMap's ODbL), listed in geoBoundaries' metadata |
+| [WorldPop](https://www.worldpop.org) Global2 (R2025A, constrained) | Population, 100 m, 2020: every country but three | CC BY 4.0 |
+| [Meta High Resolution Population Density Maps][hrsl] via [HDX][hdx] | Population, 30 m: Micronesia, Palau, and Wallis and Futuna | CC BY 4.0 |
+| [geoBoundaries][gb] | Country outlines for clipping and areas; its CGAZ set once split outlines that overlap (F-30) | CC BY 4.0; each outline's source keeps its own open license (often OpenStreetMap's ODbL), listed in geoBoundaries' metadata |
 | [Natural Earth](https://www.naturalearthdata.com) | City points, continents, the no-data mask, eleven territories' outlines | Public domain |
 | [OpenFreeMap](https://openfreemap.org) / OpenStreetMap | Basemap | ODbL |
 
@@ -175,10 +174,13 @@ make overlaps                   # people counted in two countries where outlines
 ```
 
 Neighboring countries' outlines overlap where their sources disagree about the border.
-`reference/overlap_split.json` gives each overlap to one side, so no one is counted twice.
-The split follows geoBoundaries' CGAZ world map (downloaded once into `data/cgaz/`).
-After adding a country Tally has never had, with every country built, run
-`make split COUNTRIES="XXX"`, then rebuild the countries it names and run `make overlaps`.
+WorldPop's files each hold only their own country's people, so where two WorldPop
+countries' outlines overlap, both keep the overlap and no one is counted twice; every
+land border is like that today. `reference/overlap_split.json` records each overlap and,
+for a pair where one file could hold the other's people, gives it to one side along
+geoBoundaries' CGAZ world map (downloaded once into `data/cgaz/`). After adding a country
+Tally has never had, with every country built, run `make split COUNTRIES="XXX"`, then
+rebuild the countries it names and run `make overlaps`.
 
 How the checks work, and the results so far: [docs/VERIFICATION.md](docs/VERIFICATION.md).
 

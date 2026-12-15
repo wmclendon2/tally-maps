@@ -81,7 +81,8 @@ def test_a_pair_kept_by_both_is_not_cut():
     clipped = clips(outlines, [p], UNITS)
     assert clipped["AAA"].equals(A) and clipped["BBB"].equals(B)
     assert ov.kept_by_both("RUS", "CHN") and ov.kept_by_both("HKG", "CHN")
-    assert not ov.kept_by_both("CHN", "VNM") and not ov.kept_by_both("HKG", "MAC")
+    assert ov.kept_by_both("CHN", "VNM") and ov.kept_by_both("HKG", "MAC")
+    assert not ov.kept_by_both("FSM", "GUM")  # a Meta country's raster can hold others' people
 
 
 def test_three_overlapping_outlines_still_partition():

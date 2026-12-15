@@ -19,7 +19,7 @@ but it is a deliberate choice.
 | ID | Feature | Stage | Effort | Value | Privacy | Depends on |
 | --- | --- | --- | --- | --- | --- | --- |
 | F-06 | Pick a region or district instead of drawing | Parked (country level shipped) | M | ★★★ | ✅ | ADM1/ADM2 outlines |
-| F-07 | Age and sex breakdown (Meta's women, under-5s, youth, 60+ layers) | Parked | L | ★★★ | ✅ | Pack format minor bump |
+| F-07 | Age and sex breakdown (WorldPop's age and sex layers) | Parked | L | ★★★ | ✅ | Pack format minor bump |
 | F-09 | Compare two shapes, or one area across data years | Inbox | M | ★★ | ✅ | F-13 for years |
 | F-13 | Data versioning and refresh of saved packs | Inbox | M | ★★ | ✅ | F-29 |
 | F-16 | Embeddable widget for articles | Inbox | M | ★★ | ✅ | F-05 (shipped) |
@@ -28,14 +28,18 @@ but it is a deliberate choice.
 | F-25 | Make the app faster, first visit and large shapes | Shaped (big countries and shapes shipped) | M | ★★ | ✅ | — |
 | F-26 | First-visit welcome: a one-time hint, or open on an example count | Inbox | S | ★ | ✅ | Feedback from first-time users |
 | F-27 | Continuous integration: tests and lint on every push | Shaped (level 1 shipped) | S–M | ★★ | ✅ | — |
-| F-28 | Parity polygons outside Africa and Brazil | Inbox | S | ★★ | ✅ | — |
+| F-28 | Parity polygons outside Africa and Brazil (candidates picked) | Inbox | S | ★★ | ✅ | F-36 rebuild |
 | F-29 | Provenance per pack: the source file's address and hash | Inbox | S–M | ★ | ✅ | — |
-| F-32 | Compare Meta and WorldPop where both have data | Inbox | S–M | ★★ | ✅ | — |
-| F-34 | Tests with real language and people-group areas (open data) | Inbox | S–M | ★★ | ✅ | — |
-| F-35 | Detail limits: measure the cost and accuracy of more cells | Inbox | S (M if it leads to a change) | ★★ | ✅ | After F-34 |
-| F-36 | WorldPop everywhere: one source for every country | Inbox (for a future decision) | M–L | ★★ | ✅ | F-32 |
-| F-38 | Atolls and small islands: people outside a coarse outline (Tarawa: 4,740) | Inbox | S–M | ★★ | ✅ | — |
+| F-34 | Tests with real language and people-group areas (load test done) | Inbox | S–M | ★★ | ✅ | — |
+| F-35 | Detail limits: measure the cost and accuracy of more cells (desktop measured) | Inbox | S (M if it leads to a change) | ★★ | ✅ | — |
 | F-40 | Open GeoPackage files in the File tab (F-02), with `sql.js` loaded only when one is opened | Inbox | M | ★★ | ✅ | — |
+| F-46 | WorldPop's thin layer over empty land: show it differently on the heatmap? (measured; About says so) | Inbox | S (M if it leads to a change) | ★★ | ✅ | F-36 |
+| F-47 | A later data year (2025 or 2026), or WorldPop's next release | Inbox | M | ★★ | ✅ | F-13, F-29 |
+| F-48 | Places with people and no pack (Martinique, Gibraltar, ...) or beyond the grown clip (Car Nicobar, San Andrés) | Inbox | S–M | ★★ | ✅ | F-36 |
+| F-49 | A city check that catches an empty city (Alaska's passed) | Inbox | S | ★★ | ✅ | — |
+| F-50 | Say how far a small shape's count can be trusted | Inbox | S | ★★ | ✅ | — |
+| F-51 | WorldPop's weak spots: Uzbekistan's provinces, India's districts, the Niger Delta | Inbox | S–M | ★★ | ✅ | F-36 |
+| F-52 | Normal detail overcounts large sparse shapes: edge hexagons pull in villages outside | Inbox | S–M | ★★★ | ✅ | — |
 
 Numbers missing from this board (F-24) are items about the hosted site, which this repo
 does not cover.
@@ -282,13 +286,12 @@ Candidates still open:
   and lint is clean (2026-10-19), so the first run should pass. It includes the
   shell-version check.
 - **Level 2, browser checks (M), by hand from GitHub or weekly, not on every push:**
-  download CMR and CAF from HDX and their geoBoundaries outlines, build the packs and
+  download CMR and CAF from WorldPop and their geoBoundaries outlines, build the packs and
   `dist/`, install headless Chromium, run `browser_parity.py` and `browser_countries.py`.
-  About 5–10 min a run; fails when HDX or geoBoundaries is slow. Cache the downloads (Meta's
-  files no longer change, so the cache rarely goes stale). Worth doing when a browser-side
-  change such as F-02 makes it pay.
-- **Not in CI:** the full 198-country build (6.3 GB of raw data, ~28 min locally), checks
-  of every country.
+  About 5–10 min a run; fails when WorldPop or geoBoundaries is slow. Cache the downloads
+  (WorldPop's R2025A files have not changed since September 2025, so the cache rarely goes
+  stale). Worth doing when a browser-side change such as F-02 makes it pay.
+- **Not in CI:** the full build (about 10 GB of raw data), checks of every country.
 - **Snags:** pushing a file under `.github/workflows/` needs a login with GitHub's
   `workflow` scope (`gh auth refresh -s workflow`, run by the owner, if the push is
   refused). The workflow file carries the copyright and SPDX header. "Require checks to
@@ -448,6 +451,78 @@ Candidates still open:
   refused them) and all three pass. No overlap lies near 180, so the overlap split and
   audit need no change; `audit_overlaps.py` would need the same move if one ever did.
 
+### F-32 Meta and WorldPop compared
+- **Why:** Meta's maps are no longer updated, and Tally mixed them with WorldPop's for the
+  38 places Meta lacks. Before deciding anything (F-36), measure how far apart the two
+  are, where, and which is closer to real census counts.
+- **Shipped (measured) 2026-12-14:** all 195 countries Meta covers, both maps binned by the
+  build's own code into the same hexagons inside the same clip, plus census counts finer
+  than either model's inputs: Eurostat's 2021 1 km grid (28 countries), the Netherlands'
+  100 m grid, Burkina Faso's 2019 villages, and US 2020 blocks in three states. Method,
+  tables and caveats: [VERIFICATION.md](VERIFICATION.md#meta-and-worldpop-compared-f-32-2026-12-14);
+  what it means for the choice of source: [DATA_SOURCES.md](DATA_SOURCES.md).
+- **Answers to the five questions:**
+  1. *Totals:* WorldPop's are 1.7% higher over the 195 (median country +0.9%), mostly the
+     UN edition (+2.1% median), then WorldPop's 1 January date (−0.46%) and Tally's clip
+     (−0.18%).
+  2. *Same places:* with totals equalized, the two place a quarter of people differently in
+     0.1 km² hexagons (D 27%), a sixth in 5 km² ones, 6.5% over districts and 2.8% over
+     provinces (medians).
+  3. *Who finds people the other misses:* neither, in any number. WorldPop fills 1.6 times
+     as many hexagons, the fringes of the same settlements (4.1% of its people).
+  4. *Systematic or not:* WorldPop puts more people in sparse cells in two thirds of
+     countries; city centers go either way; the rest is country by country.
+  5. *A typical question:* a 10 km circle where a typical person lives differs by a
+     median 8.4%; a 1 km circle around a place by 28%.
+- **Against census counts** WorldPop was closer in most countries from 1 km up (Europe at
+  10 km: 26 of 28; the Netherlands and Burkina Faso at every level); Meta was better in
+  Italy, Portugal and Ireland and at US blocks.
+- **Found on the way:** defects in Meta's files (13 countries with people in the wrong
+  provinces, about 21 M people; Greece −28%; the USA −7%; most of Alaska empty), 35.4 M
+  people cut off by Tally's own clip at coasts and islands, and WorldPop's own defects in
+  Micronesia, Palau, Wallis and Futuna, and probably Uzbekistan.
+- **Not done:** GHS-POP as a third view; census tests in Asia or Latin America (India's 2011
+  villages, Brazil's 2022 grid and Mexico's 2020 localities are the candidates).
+
+### F-36 WorldPop everywhere
+- **Why:** F-32. WorldPop was closer to census counts where it could be tested, Meta's
+  files had defects WorldPop's do not, WorldPop is maintained and has the UN's latest
+  totals, and one source removes the Meta–WorldPop seams and the overlap cuts at most
+  borders.
+- **Decided 2026-12-15 (maintainer):** WorldPop Global2 R2025A, constrained, 100 m, year
+  2020, for every country, except Micronesia, Palau, and Wallis and Futuna, which keep
+  Meta's maps (`ingest/config.META_COUNTRIES`): WorldPop's files there are 33% and 28% below
+  the UN totals, and Palau's puts over half its people in a state of a few hundred. None
+  of the three has a land border, so no shape mixes the sources. Every clip is the outline
+  grown 0.1° (`boundaries.CLIP_GROW_DEG`), which keeps the 35.4 M people the plain outlines
+  cut off at coasts and islands. Every outline overlap is now between two WorldPop
+  countries, so all are kept by both clips and none is cut along CGAZ. 2020 for now: later
+  years are projections, and a refresh waits for F-13 and F-29 (F-47).
+- **Trial (2026-12-14, local branch):** all 233 from WorldPop: 7,848,624,142 people (+1.0%);
+  all 18,965 real areas of F-34 counted with no refusal; a shape counted from Meta before
+  moves by a median 15% (VERIFICATION.md).
+- **Steps:** `WORLDPOP_COUNTRIES` and `META_COUNTRIES` (done); grow every clip (done);
+  `make split` (every pair kept by both); rebuild every pack; the overlap audit; each pack
+  against its file's own total; `verify_country.py`, `verify_cities.py` and the browser
+  checks; the no-data mask and the coverage map; About, the attribution line, NOTICE.md
+  and the docs name WorldPop and the year.
+- **Built and checked 2026-12-15 (shell v80):** 7,848,668,856 people (+1.0%); all 233
+  countries and 6 continents identical in the browser; the overlap audit finds 368 pairs
+  touching, none split, 0 people counted twice; the city check passes (family-wise
+  p = 0.36); parity 20 of 20; the flow, files, links and update checks pass. The three Meta
+  islands' grown clips added 3,442 (Micronesia), 458 (Palau) and 280 (Wallis and Futuna).
+  A country's area is now its whole outline, as a WorldPop country's already was: 100
+  countries' areas moved, most by under 1%, India +4% (its outline includes the Kashmir it
+  claims), Bhutan +4%, Brunei +2.9%, Egypt +1.8%. About says where the numbers come from
+  and that a count saved before December 2026 may differ. Details: VERIFICATION.md,
+  "WorldPop everywhere".
+- **For people who noted a number:** every country's total changes, and every pack is
+  renamed; F-31 keeps open tabs working through it.
+- **Effort:** M–L, mostly machine time.
+- **Shipped 2026-12-15 (shell v80).** About also says that where almost nobody lives, the
+  maps spread a few people thinly (F-46). A visitor's stored Meta packs leave the browser on
+  the first visit to v80, as any renamed pack does (`browser_update.py` step 6).
+
 ## Notes on Inbox items
 
 - **F-06:** needs ADM1/ADM2 outlines from geoBoundaries (same license) as a light vector
@@ -455,7 +530,8 @@ Candidates still open:
   countries already work through the Country tab.
 - **F-07:** parked 2026-10-19: not wanted for now (maintainer's call). If revived, the
   extra demographic rasters become more columns in a pack: a format minor bump, so old
-  packs keep working.
+  packs keep working. Since F-36 they would be WorldPop's (every 5-year age group by sex);
+  its age structure is applied evenly inside each census unit.
 - **F-13:** builds on F-29, so "which download is this total from?" has an answer when
   Meta replaces a file.
 - **F-26:** waits for feedback: watch a few people open Tally for the first time without
@@ -463,23 +539,30 @@ Candidates still open:
   shape** shown once (remembered on the device), or open on an example already counted
   (Cameroon, as on the link-preview card), which downloads data before anyone asks.
 - **F-28:** `scripts/static_parity.py` covers Africa and Brazil only. Add a USA and an
-  India shape, a European border, a Greenland coast, and Detroit–Windsor, the first border
-  between a Meta country and a WorldPop one.
+  India shape, a European border, a Greenland coast, and Detroit–Windsor (since F-36 a
+  border between two WorldPop countries whose overlap both keep, no longer a seam between
+  sources). Candidates picked 2026-12-14 from the real areas of F-34, small (under 1,000
+  corners) and valid. Only Glottography's areas (Asher and Moseley 2007, CC BY 4.0,
+  credited) or drawn boxes may go in the repo: the people-group set's license is unclear
+  (its text says CC BY 4.0, its link the CC BY-NC 4.0 deed), so none of its shapes or
+  figures goes in until that is settled.
+
+  | Theme | Area | Countries | Corners |
+  | --- | --- | --- | ---: |
+  | USA | Glottography traditional 571 "Barbareño" (Santa Barbara, 3,062 km²) | USA | 108 |
+  | European border | Glottography 610 "Basque" | ESP, FRA | 87 |
+  | A small European border | Glottography 1660 "Gagauz" | MDA, UKR | 21 |
+  | USA–Canada, urban | Glottography traditional 4432 "Nooksack" (Surrey, Abbotsford and Bellingham, 2,071 km²) | CAN, USA | 64 |
+  | USA–Canada, larger | Glottography traditional 6409 "Western Abenaki" (Vermont and southern Quebec) | USA, CAN | 53 |
+  | A small border, few people | Glottography 3107 "Laghuu" | VNM, CHN | 24 |
+  | Detroit–Windsor | A drawn box: no area in either set covers both cities with people on both sides | USA, CAN | — |
+  | Overlapping parts (the `resolve.py` fix, fccc220) | Two half-overlapping drawn squares over Yaoundé | CMR | — |
+
+  Still to find: an India shape and a Greenland coast from Glottography or a drawn box
+  (Nuuk), and a shape across 180° (Fiji's case is a box today). The expected totals come
+  from the packs built since F-36, like every case's.
 - **F-29:** record each pack's source file address (HDX or WorldPop) and the download's
   sha256 in its header and the catalog: a pack format minor bump.
-- **F-32:** for the maintainer's own understanding, and to inform whether Tally should
-  eventually move to WorldPop altogether now that Meta's maps are no longer updated
-  (background: [DATA_SOURCES.md](DATA_SOURCES.md)). A script beside `verify_country.py`
-  builds both sources' cells for one country on the same grid and outline, and compares
-  national totals (with a UN or census figure as a third reference), agreement by place
-  at fine, district and regional levels, the people each finds where the other has none,
-  the urban–rural split and totals around cities, plus a difference map. Use WorldPop's
-  map for the same year as each Meta file, and compare at district level and coarser
-  rather than at the finest level (30 m vs 100 m). Countries: a mix such as Cameroon, a
-  dense one (Bangladesh or Nigeria), one with an old census (DR Congo), a European one
-  (Switzerland), a small island, and the USA near Detroit. Results go in
-  `docs/VERIFICATION.md`. Effort: S for the script, plus downloads and compute per country.
-  GHS-POP could be added as an independent third view.
 - **F-33:** a whole continent at the head of each group in the Country tab. Decided
   2026-11-06 from the shaping above and F-10's completion: every continent is complete, so
   all six ship together. The total is the catalog's country totals added up. The map comes
@@ -503,6 +586,21 @@ Candidates still open:
   ISO 639-3 or Glottocode). A first trial counted 600 IMB areas in Cameroon, Kenya and
   Brazil in about 30 s. Licensed polygon sets (WLMS, Ethnologue) never go in the repo;
   with F-02, license holders count their own files on their own device.
+  - **License, found 2026-12-14:** IMB's item says CC BY 4.0 in its text but links the
+    CC BY-NC 4.0 deed. Until IMB says which, no IMB shape, and no figure for any one IMB
+    area, goes in the repo; Glottography (v2.0: 6,569 distinct areas, not the 6,992 of
+    v1.0) is CC BY 4.0.
+  - **(2) Done 2026-12-14:** all 18,965 areas of both sets, at Normal and Fine, over the
+    packs from Meta's maps and over a WorldPop-only trial build. None refused, no errors;
+    every count of an invalid shape (875) equals its repaired count; Fine took a median
+    0.044 s and at most 18.1 s (Glottography's "English", 478,885 corners) in Python on a
+    desktop. 12 awkward areas went through the app in headless Chrome and matched exactly,
+    which found `resolve.py` counting overlapping parts twice (fixed, fccc220). It also
+    found gaps in Meta's files (Alaska, Oman's Dhofar desert, parts of DR Congo) and islands
+    outside their outlines. Details: VERIFICATION.md, "Real areas through the counter".
+  - **Still open:** (1) the parity shapes and F-02 test files (candidates in F-28,
+    Glottography only); (3) agreement between the two sets for the same language, which
+    needs IMB's license settled before any result is published.
 - **F-35:** Normal uses the finest level whose cover stays within 4,000 cells
   (`AUTO_TARGET_CELLS`); Fine is one level finer (~7x, so at most ~28,000); the 40,000
   cap (`MAX_CELLS_LIMIT`) is a safety bound that refuses rather than answer coarser, and
@@ -518,19 +616,16 @@ Candidates still open:
   a finer level than is drawn (a more accurate total without drawing more hexagons).
   Any change goes into `ingest/resolve.py` and `static.js` together, with
   `browser_parity.py`.
-- **F-36:** raised 2026-10-22 while building every WorldPop country (F-10). WorldPop's
-  files are cut at LSIB, so each holds only its own people and two WorldPop neighbors
-  never count the same person: their overlaps need no cut (the overlap split keeps them
-  in both clips; the overlap audit measures what both rasters fill). Meta's files cover
-  each country's bounding box, so every Meta border needs the clip and the overlap split,
-  and a border between Meta and WorldPop is where people get lost: China's coast by Hong
-  Kong and Macau, Dongxing on the Vietnam border, the band handed across a CGAZ line.
-  For: no overlap split at most borders, one source and year everywhere, and a source
-  still updated (Meta's maps are not). Against: 100 m instead of 30 m (Meta traces
-  buildings), every pack rebuilt and every country's total changes (a visible step for
-  people who noted one), disputed areas follow LSIB everywhere (as CGAZ does today), and
-  the checks and docs redone. Decide after F-32's comparison. Effort: M–L, mostly machine
-  time (downloads and a full rebuild).
+  - **Measured on real areas, 2026-12-14** (F-34's 18,965, Python on a desktop): the
+    40,000 cap never bound. The most cells at Fine was 27,991, Normal never passed 4,000,
+    and the cap could only bind at resolution 3, which no area needed. Fine changed the
+    total by a median +0.16% (5th to 95th percentile −2.7% to +5.6%); only thin or ragged
+    coastal shapes moved by more. Time follows corners, not area: Fine's median 0.044 s,
+    p95 0.47 s, at most 18.1 s for 478,885 corners. On these numbers a third level or a
+    higher target would buy little for real areas.
+  - **Still open:** the slowed phone of F-25 (the slowest areas would take over a minute
+    there if it is 4 times slower), memory and drawing time at 40k, 100k and 200k cells, and the
+    decision itself (keep, or change).
 - **F-38:** found 2026-11-01 while checking F-37: Kiribati's raster holds 98,163 people
   and its pack 93,423. The 4,740 the clip drops are on Tarawa's atoll strips (1,583 by
   Betio and Bairiki, more along North Tarawa) and lie outside geoBoundaries' outline, as
@@ -540,12 +635,76 @@ Candidates still open:
   (`boundaries.CLIP_GROW_DEG`) or use Natural Earth's coast. Likely candidates: Kiribati,
   the Marshall Islands, Tuvalu, the Maldives, Micronesia, Tokelau. Effort: S to check,
   S–M to repair and rebuild.
+  - **Shipped 2026-12-15 with F-36,** which grows every clip 0.1°. Pack totals with Meta's
+    maps and now, with the latest census: Kiribati 93,423 → 116,559 (2020 census 119,940),
+    Solomon Islands 389,420 → 733,814 (2019 census 721,956), Bahamas 299,296 → 395,205,
+    Guyana 555,117 → 803,199, Marshall Islands 48,046 → 40,921 (2021 census 42,418; WorldPop's
+    file is lower than Meta's). A few atolls still lie partly beyond the grow (in the trial
+    build the Marshall Islands' pack held 2,440 fewer than WorldPop's file, the Maldives'
+    9,039, Tuvalu's 107); Tokelau has no pack. Both are in F-48.
 - **F-39:** found 2026-11-05 while shaping F-02. A polygon fill leaves out whatever lies past
   180° with no error, and a Radius circle or a drawn shape across the line runs past it: a
   50 km circle on Taveuni counted 9,272 of 15,103 people (res 8), and a shape wholly past
   the line counted nobody. `static.js` and `ingest/resolve.py` now wrap longitudes before
   the fill; two new parity cases cover it (20 in all). Uploaded files (F-02) go through the
   same path. Effort: S.
+- **F-46:** found by F-32. WorldPop spreads people thinly into the cells around
+  settlements: 4.1% of its people (median over countries) sit in 0.1 km² hexagons Meta
+  leaves empty, a few each, and against census grids it gives cells under 50 people/km²
+  2.3 times their share in Europe (Meta 2.9 times). A shape over sparse land, a park, a
+  forest or a rural district, can be mostly this layer. Measure how much (an analysis is
+  under way), then decide: leave it, say so under such a count, or show it differently on
+  the heatmap. The totals must not change: packs hold whole people (2026-10-18), so
+  nothing is dropped. Effort: S to measure, M if it leads to a change.
+  **Measured 2026-12-15:** under 5 people/km² (each pack's res-7 hexagons), WorldPop holds
+  25.8 M people and Meta 21.5 M (0.47% and 0.40% of everyone); no country over 3% where
+  Meta is under 1%. WorldPop puts someone on a median 85% of a country's land, Meta on 77%
+  (Madagascar 84% against 15%): the layer is wide on the map but light in people. In 20
+  parks WorldPop counts more in 17, up to 4.4 times (Pendjari 1,934 against 444); a 10 km
+  circle Meta leaves empty holds a median 0 to 134 people by park, at most 380. Over 431
+  random 50 km rural boxes the layer is a median 1.6% of WorldPop's answer (90th
+  percentile 8.8%). About now says so (shell v80). Left open: a paler heatmap under
+  1 person/km².
+- **F-47:** Tally shows 2020 (F-36). WorldPop has every year to 2030, but years after a
+  country's input census are projections, and R2025A is an alpha that may be replaced.
+  Moving to a later year or release rebuilds and renames every pack and changes every
+  total, so it waits for F-29 (which file a pack came from) and F-13 (refreshing saved
+  packs, and saying a number changed). Effort: M.
+- **F-48:** found by F-34 and the F-36 trial. Places with people and no pack: Martinique
+  (356,615 people in 2020 by the UN's estimate), Gibraltar (36,173), Bonaire, Sint Eustatius
+  and Saba (26,453), Saint Helena (5,430), Tokelau (2,128) and Svalbard; WorldPop's census
+  table lists each, so a file probably exists. Islands farther from their country's outline
+  than the 0.1° grow: Car Nicobar (India; 17 people in the trial build), San Andrés and
+  Providencia (Colombia), and the Solomon Islands' Ontong Java and Sikaiana and the Cook
+  Islands' outer atolls, which read empty in both builds. And atolls partly beyond the grow
+  (F-38): the Marshall Islands (2,440 people of WorldPop's file), the Maldives (9,039) and
+  Tuvalu (107). Check each against WorldPop's files, then add packs or widen the clip.
+  Effort: S to check, S–M to build.
+- **F-49:** found by F-34. Meta's USA file had no one around Fairbanks, Bethel or Kodiak,
+  and `verify_cities.py` passed, since it tests where people are around a city, not whether
+  there are any. Add a check that each city in `reference/cities.json` has people within a
+  few kilometers, in proportion to its size. It would also have caught Oman's desert city
+  the other way (people with no city). Effort: S.
+- **F-50:** F-32 measured how far the finest answers can be trusted: against the Dutch
+  100 m census grid both sources misplace about a third of people in 0.1 km² hexagons, and
+  for a 1 km circle around a place Meta and WorldPop differ by a median 28%. About already
+  says the estimates are less reliable near coasts and borders; it could also say that a
+  small shape (a few hexagons, a village) is a rough figure, or a count could say so when
+  it is read at resolution 9. Wording first, in every language. Effort: S.
+- **F-51:** found by F-32, left after F-36. Places where WorldPop may be the weaker source:
+  Uzbekistan (Jizzakh and Sirdaryo at twice their official share, not verified), India's
+  districts (WorldPop's input is 35 state totals; Bangalore 8.3 M against Meta's 15.3 M, no
+  census since 2011 to settle it), and the Niger Delta (an area where Meta finds ten times
+  WorldPop's people). Check against census figures or imagery; where WorldPop is wrong, a
+  per-country source (as for the three islands) or a bottom-up grid. Effort: S to check,
+  M to act.
+- **F-52:** found by F-46's park measurements, in both sources. At Normal a big shape is
+  counted in res-6 or res-7 hexagons, and the edge hexagons whose centers fall inside take
+  in villages beyond the boundary: Comoé National Park 14,447 at Normal against 4,524 at
+  res 9, Kruger 21,175 against 6,783 (Meta's packs). Fine closes most of the gap. Options:
+  count edge hexagons from their finer children (needs more cells read), or move Normal a
+  level finer where the shape is sparse. Measure over F-34's real areas first; any change
+  goes in `resolve.py` and static.js together (parity). Effort: S to measure, M to change.
 - **F-18:** parked because it needs a server and conflicts with the privacy promise.
   Revisit if F-02 shows demand beyond what a browser can handle.
 
@@ -597,3 +756,6 @@ Candidates still open:
 | F-44 | The rest of the second review: an older count's failure no longer replaces a newer count's answer; a missing overview only costs its parts even if the catalog cannot be reread or the new overview is missing too; a zip is limited by what it really unpacks to, whatever it declares; `build_packs.py` stops if a country it would drop has lost a pack file; `build_static.py --out` replaces only an empty folder or an earlier build | 2026-11-06 |
 | F-45 | Feedback by email: About's "Who made this" ends "Send feedback to hello@tallymaps.org" (a mailto link with the subject "Tallymaps.org Feedback"), and the note on a draft translation offers the address beside GitHub, for people without a GitHub account | 2026-12-05 |
 | F-05 | Shareable link: Share copies a link (on a phone, the share sheet) that opens the same count, shape, circle, country or continent, at the same detail, counted in the browser of whoever opens it; the link's part after # never reaches a server and leaves the address bar before anything else on the page runs; a link cut short says so rather than counting less | 2026-12-05 |
+| F-32 | Meta and WorldPop compared for all 195 countries Meta covers, and against census counts in Europe, the Netherlands, Burkina Faso and the USA (measured): WorldPop closer in most places; defects found in 13 Meta files and in Tally's own clip | 2026-12-14 |
+| F-38 | Atolls and small islands inside the clip: Kiribati 93,423 → 116,559, Solomon Islands 389,420 → 733,814, Guyana, the Bahamas and the Marshall Islands, by growing every clip 0.1° (with F-36) | 2026-12-15 |
+| F-36 | WorldPop everywhere: every country from WorldPop 2020 (100 m) but Micronesia, Palau, and Wallis and Futuna (Meta), with every clip grown 0.1°; 7,848,668,856 people, none counted twice; About says where the numbers come from (shell v80) | 2026-12-15 |
