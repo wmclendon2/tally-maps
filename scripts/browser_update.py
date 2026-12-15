@@ -14,7 +14,10 @@ its service worker, then changes the served copy under the open page, as a deplo
      open page still gets the country's exact total, with no error, and the notice.
   4. A pack gone with nothing new in the catalog: the error says so in words, with no
      HTTP status in it.
-  5. Reload from the notice: the same circle and count come back, and no notice.
+  5. The circle's own country rebuilt as well, then Reload from the notice: the same
+     circle and count come back, and no notice.
+  6. That country's old files are gone from the browser's storage: a release never
+     leaves dead packs behind.
 
 Exits 1 on any failure. The copy's packs are links to --dist's, so it costs no disk.
 """
@@ -86,6 +89,22 @@ def rename_packs(site: Path, iso3: str) -> None:
         (site / "packs" / overview["url"]).rename(site / "packs" / new)
         overview["url"] = new
     path.write_text(json.dumps(catalog, separators=(",", ":")))
+
+
+def stored_files(page, iso3: str) -> list[str]:
+    """The pack files of a country kept in the browser's storage (IndexedDB tally-packs)."""
+    keys = page.evaluate(
+        """() => new Promise((resolve, reject) => {
+            const open = indexedDB.open("tally-packs");
+            open.onerror = () => reject(open.error);
+            open.onsuccess = () => {
+                const req = open.result.transaction("parts").objectStore("parts").getAllKeys();
+                req.onsuccess = () => { open.result.close(); resolve(req.result.map(String)); };
+                req.onerror = () => reject(req.error);
+            };
+        })"""
+    )
+    return sorted(k for k in keys if k.startswith(f"{iso3}."))
 
 
 def pick(dist: Path) -> list[dict]:
@@ -187,6 +206,10 @@ def run(site: Path, url: str, countries: list[dict]) -> list[str]:
             f"4. {lost['name']}'s pack gone: {message!r}",
         )
 
+        # The circle's own country rebuilt too, as in a data release: its parts are in
+        # the browser's storage under their old names.
+        old_files = stored_files(page, around["iso3"])
+        rename_packs(site, around["iso3"])
         with page.expect_navigation():
             page.locator("#update-reload").click()
         page.wait_for_function(MAP_READY)
@@ -198,6 +221,13 @@ def run(site: Path, url: str, countries: list[dict]) -> list[str]:
         )
         page.wait_for_timeout(1000)
         check(notice.is_hidden(), "5. ... and shows no notice on the new version")
+        page.wait_for_timeout(500)
+        left = stored_files(page, around["iso3"])
+        check(
+            bool(old_files) and bool(left) and not set(old_files) & set(left),
+            f"6. {around['name']}'s old files leave the browser's storage on their own:"
+            f" {old_files} -> {left}",
+        )
         browser.close()
     if errors:
         failures.append(f"page errors: {errors}")
