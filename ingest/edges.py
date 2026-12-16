@@ -67,6 +67,17 @@ def goes_round_a_pole(geometry: dict) -> bool:
     return False
 
 
+def crosses_180(geometry: dict) -> bool:
+    """Whether a side runs across the 180th meridian (its longitudes step by over 180)."""
+    polys = [geometry["coordinates"]] if geometry["type"] == "Polygon" else geometry["coordinates"]
+    return any(
+        abs(b[0] - a[0]) > 180
+        for poly in polys
+        for ring in poly
+        for a, b in zip(ring, [*ring[1:], ring[0]], strict=True)
+    )
+
+
 def _rings_around(sides, x, y) -> frozenset:
     odd: set[int] = set()
     for x1, y1, x2, y2, ring in sides:

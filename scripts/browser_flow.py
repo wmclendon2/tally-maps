@@ -190,6 +190,21 @@ def run_flow(url: str, store: PackStore, shots: Path) -> list[tuple[str, str, st
             geometry = page.evaluate("() => lastGeometry")
             want = reference(store, geometry, 0)
             expect(total == want, f"the count is {total}, ingest/resolve.py says {want}")
+            # A hexagon the edge cuts holds only the people inside the shape, and says so.
+            said = page.evaluate(
+                """() => [true, false].map((cut) => {
+                    const cell = lastResult.cells.find((c) => !!c.cut === cut);
+                    if (!cell) return null;
+                    showHex({ lngLat: map.getCenter(), features: [{ properties: { ...cell } }] });
+                    const words = document.querySelector('.maplibregl-popup-content').textContent;
+                    popup.remove();
+                    return words;
+                })"""
+            )
+            expect(
+                said[0] and "part of your area" in said[0] and "in this hexagon" in (said[1] or ""),
+                f"pointing at a cut and a whole hexagon says {said}",
+            )
             state.update(total=total, cells=cells, geometry=geometry,
                          resolution=page.evaluate("() => lastResult.resolution"))  # fmt: skip
             return f"{total:,} people, {cells:,} hexagons"

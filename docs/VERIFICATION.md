@@ -218,6 +218,10 @@ with 100 people or more) and 20 parks.
 - **The same cells:** the walk gave exactly H3's own cover on 199 drawn shapes and on samples of
   the real ones, invalid shapes, holes, overlapping parts and shapes across 180° among them
   (`tests/test_edges.py` keeps a set of these).
+- **Random shapes:** 9,999 (stars, holes, parts overlapping, self-crossing rings, slivers, up to
+  87° N and S), judged by a separate even-odd test: the walk was right on every one. H3's own fill
+  left out cells in 519 of the 2,969 that cross 180°, mostly slivers and self-crossing rings, and
+  matched elsewhere, so `ingest/resolve.py` uses the walk across 180° too (shell v82).
 - **What it costs:** a shape drawn at resolution 6 (20,600 to 144,000 km²) used to read only an
   overview, and now reads the parts its edge crosses: a median 6.2 MB on a first count where it
   was 0.3 MB (95th percentile 17.5 MB). Resolution 7 and finer read what they did. A huge shape

@@ -329,10 +329,11 @@ function addHeatLayers() {
 // a tap off the heatmap hides it. Not while placing corners or a point: those taps are theirs.
 const popup = new maplibregl.Popup({ closeButton: false, closeOnClick: false });
 const showHex = (e) => {
-  const n = Math.round(e.features[0].properties.population);
+  const { population, cut } = e.features[0].properties;
+  const n = Math.round(population);
   popup
     .setLngLat(e.lngLat)
-    .setHTML(t("hex.people", { n, est: est() }))
+    .setHTML(t(cut ? "hex.peopleCut" : "hex.people", { n, est: est() }))
     .addTo(map);
 };
 map.on("mousemove", "population-fill", showHex);
@@ -1769,7 +1770,8 @@ function render(res) {
 
   const features = res.cells.map((c) => ({
     type: "Feature",
-    properties: { population: c.population, color: colorFor(cellDensity(c)) },
+    // `cut`: the shape's edge crosses it, and only the people inside are counted (F-52).
+    properties: { population: c.population, color: colorFor(cellDensity(c)), cut: !!c.cut },
     // cellToBoundary(..., true) returns closed [lng, lat] rings (GeoJSON order).
     geometry: { type: "Polygon", coordinates: [hexRing(c.h3)] },
   }));

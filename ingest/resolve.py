@@ -90,8 +90,14 @@ def cover(geometry: dict, res: int) -> list[str]:
 
     h3 fills a MultiPolygon part by part and lists a cell once per part that holds it, so
     where parts overlap (a file's "nested shells": one part drawn inside another) the cell
-    would be counted twice. static.js's cover() joins the parts the same way, in a Set.
+    would be counted twice. static.js's cover() never lists one twice either.
+
+    Across the 180th meridian h3 leaves out some cells of thin or self-crossing shapes (of
+    2,969 random ones 519, by an independent test, where the walk in edges.py was right every
+    time), so there the walk does it, as static.js does everywhere.
     """
+    if edges.crosses_180(geometry) and not edges.goes_round_a_pole(geometry):
+        return edges.split(geometry, res, res)[0]
     return list(dict.fromkeys(h3.geo_to_cells(geometry, res)))
 
 

@@ -31,7 +31,8 @@ Read it before changing the pipeline, the pack format or the resolver.
   4000), Fine = exactly one level finer capped at the base res, MAX_CELLS_LIMIT 40,000 with
   a refusal (never a silent coarser answer). The edge is counted in finer cells (F-52,
   `ingest/edges.py`): down to res 9 where Normal is res 6 or finer, else res 7, from Normal's
-  level only, so Normal and Fine give one total. An edge hexagon carries only the people inside;
+  level only, so Normal and Fine give one total. An edge hexagon carries only the people inside
+  (`cut: true` on the cell, and its popup says "this part of your area");
   never count an edge at a coarser level because a file is missing (say it is missing). Checks get
   a shape's count from `PackStore.count_shape`, not from `Resolved.cells`. **Change both together**
   and run `scripts/browser_parity.py`. `build_packs.py`'s `country_resolution` ports

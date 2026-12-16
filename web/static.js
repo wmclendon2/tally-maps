@@ -961,7 +961,13 @@ const TallyStatic = (() => {
           for (const e of byEdgeRoot.get(root) ?? [])
             for (const [hex, r] of e.under) e.people += peopleUnder(t, hex, r, finest);
       });
-      for (const e of edges) if (e.people > 0) out.push({ h3: e.hex, population: e.people });
+      // `cut`: some of the hexagon is outside the shape, so this is not everyone in it.
+      const size = (r) => 7 ** (finest - r);
+      for (const e of edges)
+        if (e.people > 0) {
+          const cut = e.under.reduce((a, [, r]) => a + size(r), 0) < size(resolution);
+          out.push({ h3: e.hex, population: e.people, ...(cut ? { cut } : {}) });
+        }
       failed.push(...more.failed);
     }
     out.sort((a, b) => (a.h3 < b.h3 ? -1 : 1));

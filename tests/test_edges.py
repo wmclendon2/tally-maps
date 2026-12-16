@@ -3,12 +3,14 @@
 """The edge of a shape counted in finer cells (ingest/edges.py, F-52): the cells it gives are
 exactly the ones whose centers are inside, whatever the shape."""
 
+from itertools import pairwise
+
 import h3
 import pytest
 from static_parity import DRAWN, box, ring, shapes
 
 from ingest import edges
-from ingest.resolve import EDGE_COARSE, edge_resolution, resolve
+from ingest.resolve import EDGE_COARSE, cover, edge_resolution, resolve
 
 TRICKY = {
     "box": box(11.42, 3.78, 11.62, 3.98),
@@ -55,6 +57,33 @@ def test_normal_and_fine_count_the_same_people():
         assert fine.edge_resolution == normal.edge_resolution
         finest = normal.edge_resolution
         assert set(flat(*normal.split(), finest)) == set(flat(*fine.split(), finest))
+
+
+def _inside(geometry, cell) -> bool:
+    """The even-odd rule on one ring, longitudes kept beside its first corner."""
+    ring = geometry["coordinates"][0]
+    near = lambda x: (x - ring[0][0] + 540) % 360 - 180
+    lat, lng = h3.cell_to_latlng(cell)
+    x, odd = near(lng), False
+    for a, b in pairwise(ring):
+        if (a[1] > lat) != (b[1] > lat):
+            at = near(a[0]) + (lat - a[1]) / (b[1] - a[1]) * (near(b[0]) - near(a[0]))
+            odd ^= x < at
+    return odd
+
+
+def test_a_thin_shape_across_180_keeps_the_cells_h3_leaves_out():
+    sliver = {
+        "type": "Polygon",
+        "coordinates": [
+            [[179.94, -11.3293], [-179.778, -11.1885], [-179.778, -11.1862], [179.94, -11.3293]]
+        ],
+    }
+    assert edges.crosses_180(sliver)
+    got = set(cover(sliver, 8))
+    around = {n for c in got for n in h3.grid_disk(c, 2)}
+    assert got == {c for c in around if _inside(sliver, c)}
+    assert len(got) > len(h3.geo_to_cells(sliver, 8)), "h3 is fixed: cover() can use it again"
 
 
 def test_the_level_an_edge_is_counted_at():
