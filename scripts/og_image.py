@@ -19,6 +19,7 @@ import base64
 import functools
 import http.server
 import io
+import json
 import socketserver
 import threading
 from pathlib import Path
@@ -88,7 +89,7 @@ CARD = """<!doctype html><html lang="en"><head><meta charset="utf-8">
   <div class="map" style="background-image: url('MAP_URL')">
     <div class="figure"><div class="n">MILLIONS million<small>(est.)</small></div>
       <div class="what">people in NAME</div></div>
-    <div class="credit">© OpenStreetMap contributors · Meta Data for Good</div>
+    <div class="credit">© OpenStreetMap contributors · SOURCE</div>
   </div>
 </div></body></html>"""
 
@@ -105,6 +106,18 @@ def serve(directory: Path) -> tuple[socketserver.TCPServer, str]:
     return httpd, f"http://127.0.0.1:{httpd.server_address[1]}/"
 
 
+def population_credit(dist: Path, iso: str) -> str:
+    """Who made the shown country's population map, as the catalog credits its pack."""
+    from build_packs import attribution
+
+    from ingest.config import source_keys
+
+    catalog = json.loads((dist / "packs" / "catalog.json").read_text())
+    entry = next(c for c in catalog["countries"] if c["iso3"] == iso)
+    names = [a["name"] for a in attribution(set(source_keys(entry["source"])))]
+    return " · ".join(n for n in names if n not in ("geoBoundaries", "Natural Earth"))
+
+
 def main(
     dist: Annotated[Path, typer.Option(help="A build from build_static.py")] = ROOT / "dist",
     country: Annotated[str, typer.Option(help="ISO3 of the country to show")] = "CMR",
@@ -112,6 +125,7 @@ def main(
     quality: Annotated[int, typer.Option(help="JPEG quality")] = 88,
 ) -> None:
     iso = country.upper()
+    source = population_credit(dist, iso)
     httpd, base = serve(dist)
     try:
         with sync_playwright() as p:
@@ -137,6 +151,7 @@ def main(
                 CARD.replace("MAP_URL", "data:image/png;base64," + base64.b64encode(shot).decode())
                 .replace("MILLIONS", millions)
                 .replace("NAME", name)
+                .replace("SOURCE", source)
             )
             page = browser.new_page(viewport={"width": W, "height": H})
             page.route(
