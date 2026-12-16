@@ -18,6 +18,7 @@ credit the sources below.
 | [geoBoundaries](https://www.geoboundaries.org) | Country outlines for clipping and display; its CGAZ global ADM0 set, read to split an overlap where a Meta country's file could hold a neighbor's people (none today) | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), with each outline's source under its own license (below) | Runfola et al. (2020), geoBoundaries, PLoS ONE 15(4): e0231866 |
 | [Natural Earth](https://www.naturalearthdata.com) | City points, continents, the no-data mask, outlines for ten territories (ESH, GRL, HKG, JEY, MAC, MAF, PCN, SPM, SXM, VIR), the coverage map | Public domain | Made with Natural Earth |
 | [OpenStreetMap](https://www.openstreetmap.org/copyright), served by [OpenFreeMap](https://openfreemap.org) | Basemap | [ODbL 1.0](https://opendatacommons.org/licenses/odbl/) | © OpenStreetMap contributors, OpenFreeMap |
+| [Glottography: Atlas of the World's Languages](https://github.com/Glottography/asher2007world), v2.0 | Eight speaker areas, outlines unchanged, used only as test shapes (`reference/parity_shapes.geojson`); not part of the app or its data | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) | Asher, R. E. & Christopher J. Moseley (eds.) 2007, *Atlas of the World's Languages*, 2nd edn, Routledge; digitized by Glottography (asher2007world v2.0) |
 
 **geoBoundaries' sources.** geoBoundaries publishes its outlines under CC BY 4.0, and
 lists for each country the source it drew the outline from and that source's license
@@ -36,10 +37,10 @@ conditions for derived data.
 **Derived data:**
 - The country packs and H3 cells are adaptations of the population data. They are
   shared under CC BY 4.0 and carry the same attribution.
-- Tally changes the source data in three ways: it bins the rasters into H3 hexagons,
-  sums them, and clips them to geoBoundaries outlines grown 0.1° at the coast (WorldPop's
-  files are already cut at each country's border, so an overlap of two outlines holds no
-  one twice).
+- Tally changes the source data in three ways: it bins the rasters into H3 hexagons, sums
+  them, and rounds them to whole people. WorldPop's files, already cut at each country's
+  border, are counted whole; Meta's are clipped to the country's outline grown 0.1° at the
+  coast, and the Palestinian Territories' file is divided with Israel's pack (East Jerusalem).
 - The figures are modeled estimates, not census counts.
 
 ## Software used by the web app

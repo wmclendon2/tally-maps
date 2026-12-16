@@ -17,6 +17,10 @@ USA's pack, which has none of them). A country's clip is its own outline minus t
 it gives away; for a WorldPop country the outline is first grown 0.1 degree, about 10 km
 north-south (boundaries.CLIP_GROW_DEG), and the split cuts it at its built neighbors.
 
+Since F-48 (2026-12-15) that is only for a clipped country: one built from Meta's maps, or
+one whose WorldPop file is shared with another's pack (Palestine's). Every other WorldPop
+file is counted whole, with no clip (counted_whole).
+
 Two rasters that each hold only their own people can share ground without counting anyone
 twice, so their pair is not cut: both keep the overlap (KEPT_BY_BOTH). That is any two
 WorldPop countries, each file cut at LSIB: cut along CGAZ's coarser line, Heihe went to
@@ -49,6 +53,7 @@ from shapely.geometry.base import BaseGeometry
 
 from ingest.boundaries import (
     CLIP_GROW_DEG,
+    CLIP_LEAVES_OUT,
     GEOBOUNDARIES_CODE,
     clip_base,
     clip_settings,
@@ -81,6 +86,20 @@ EMPTY = Polygon()
 # (2026-10-22); cut, they went whole to the territory, whose file has no one in Shenzhen
 # or Zhuhai.
 KEPT_BY_BOTH = {("CHN", "HKG"), ("CHN", "MAC")}
+
+
+def counted_whole(iso3: str) -> bool:
+    """Whether a country's raster goes into its pack whole, with no clip (F-48).
+
+    WorldPop's files are cut to one country each, and no pixel has people in two of them
+    (scripts/audit_overlaps.py reads them all), so a clip could keep no one out who belongs
+    elsewhere: it only lost the country's own people where the outline has no island. Grown
+    0.1 degree, outlines still left out India's Sagar Island and Lakshadweep and Colombia's
+    San Andres. A place that shares its file with another's pack (CLIP_LEAVES_OUT) is still
+    clipped, and so is every Meta country: Meta's files cover a bounding box.
+    """
+    iso3 = iso3.upper()
+    return iso3 in WORLDPOP_COUNTRIES and iso3 not in CLIP_LEAVES_OUT
 
 
 def kept_by_both(a: str, b: str) -> bool:
@@ -296,15 +315,14 @@ def write_clip(path: Path, doc: dict) -> None:
 
 def added_clip_path(
     host: str, code: str, split: dict | None = None, *, units: dict | None = None
-) -> Path:
+) -> Path | None:
     """What the raster of a place added to host's pack (build_packs.ADDED_TO) is clipped
-    to. A place whose own clip leaves host's outline out (CLIP_LEAVES_OUT) gives host its
+    to, or None for a WorldPop place that is all its own: its file is counted whole. A place whose own clip leaves host's outline out (CLIP_LEAVES_OUT) gives host its
     people inside that outline: host's outline, not grown (the place's raster holds people
-    past it), less the overlaps host gives away, which a neighbor's pack counts. Any other
-    place is clipped to its own outline."""
+    past it), less the overlaps host gives away, which a neighbor's pack counts."""
     host, code = host.upper(), code.upper()
     if clip_settings(code).get("leaves_out") != host:
-        return fetch_boundary(code)
+        return None
     split = load_split() if split is None else split
     pairs = pairs_of(host, split)
     key = split_key(host, split) + ":" + code

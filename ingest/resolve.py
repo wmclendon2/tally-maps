@@ -9,6 +9,7 @@ from dataclasses import dataclass
 
 import h3
 
+from ingest import edges
 from ingest.config import MIN_RESOLUTION
 
 # What the automatic pick aims for. "Normal" detail lands here; it is a target, not a
@@ -21,6 +22,12 @@ MAX_CELLS_LIMIT = 40000
 MAX_CELLS_DEFAULT = MAX_CELLS_LIMIT
 # How many levels finer than the automatic pick a caller may ask for.
 MAX_DETAIL = 2
+# The level a shape's edge is counted at (F-52). Counting every hexagon by its center took in
+# villages outside a big shape and left out some inside it (Normal was over 5% off for 7% of
+# 18,375 real areas; now 0.1%). Full detail for a shape Normal shows at res 6 or finer, up to
+# about 144,000 km2; res 7 beyond, where full detail would take tens of megabytes.
+EDGE_FULL_FROM = 6
+EDGE_COARSE = 7
 
 
 class TooManyCells(ValueError):
@@ -30,8 +37,24 @@ class TooManyCells(ValueError):
 @dataclass(frozen=True)
 class Resolved:
     resolution: int
-    cells: list[str]  # H3 indexes as hex strings
+    cells: list[str]  # H3 indexes as hex strings: the cells whose centers are inside
     approx_area_km2: float
+    geometry: dict
+    edge_resolution: int
+
+    def split(self) -> tuple[list[str], dict[str, list[str]]]:
+        """What is counted: the cells wholly inside, and each edge cell with the finer cells
+        under it that are inside. scripts/packstore.py count_shape adds up the people."""
+        if self.edge_resolution <= self.resolution or edges.goes_round_a_pole(self.geometry):
+            return self.cells, {}
+        whole, edge = edges.split(self.geometry, self.resolution, self.edge_resolution)
+        return (whole, edge) if whole or edge else (self.cells, {})
+
+
+def edge_resolution(normal: int, base_resolution: int) -> int:
+    """The level a shape's edge is counted at, from the level Normal shows it at: the same for
+    Fine, so both give one total, whatever is drawn."""
+    return min(base_resolution, 9 if normal >= EDGE_FULL_FROM else EDGE_COARSE)
 
 
 def _wrap_longitudes(coords: list) -> list:
@@ -118,6 +141,8 @@ def resolve(
     level above "Normal" rather than a side effect of a larger cell budget. It stops at the
     source's base resolution: the pyramid only rolls coarser, so there is nothing below it
     and asking anyway would return no rows at all rather than more detail.
+
+    Detail changes what is drawn, not the count: see Resolved.split and edge_resolution.
     """
     geometry = _geometry(geojson)
     max_cells = min(max_cells, MAX_CELLS_LIMIT)
@@ -126,10 +151,12 @@ def resolve(
     if resolution is not None:
         if not MIN_RESOLUTION <= resolution <= base_resolution:
             raise ValueError(f"resolution must be between {MIN_RESOLUTION} and {base_resolution}")
+        normal = resolution
     else:
         if not 0 <= detail <= MAX_DETAIL:
             raise ValueError(f"detail must be between 0 and {MAX_DETAIL}")
-        resolution = min(auto_resolution(geometry, base_resolution, area) + detail, base_resolution)
+        normal = auto_resolution(geometry, base_resolution, area)
+        resolution = min(normal + detail, base_resolution)
     cells = cover(geometry, resolution)
     if len(cells) > max_cells:
         # Never quietly answer at a different resolution than the one asked for: the caller
@@ -153,4 +180,5 @@ def resolve(
         )
         lng, lat = ring[0][:2]
         cells = [h3.latlng_to_cell(lat, lng, resolution)]
-    return Resolved(resolution, sorted(cells), area)
+    finest = max(resolution, edge_resolution(normal, base_resolution))
+    return Resolved(resolution, sorted(cells), area, geometry, finest)

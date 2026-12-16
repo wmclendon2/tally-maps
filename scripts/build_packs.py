@@ -45,6 +45,8 @@ never read them, or it would count the same people twice.
 A big country also has one (F-25; COUNTRY_OVERVIEW_*): its coarse levels alone, in the
 catalog as the entry's `overview`, so looking at India needs 300 KB and not 46 MB. It holds
 exactly the cells its parts hold at those levels, so reading it instead gives the same answer.
+A second one, the entry's `edge_overview`, holds EDGE_COARSE (res 7) alone: the edge of a shape
+too big to count at full detail is read from it (F-52), and only such a shape downloads it.
 
 Each part's `footprint` in the catalog is its res-3 cells. A query cell can only draw
 population from a part whose footprint holds the cell's res-3 parent, so the client can
@@ -74,7 +76,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from ingest.config import DATA_DIR, MIN_RESOLUTION, SOURCES, WORLDPOP_COUNTRIES, source_keys
 from ingest.continents import continent_name, name_of
-from ingest.resolve import AUTO_TARGET_CELLS, MAX_CELLS_LIMIT
+from ingest.resolve import AUTO_TARGET_CELLS, EDGE_COARSE, MAX_CELLS_LIMIT
 
 MAGIC = b"TLYP"
 FORMAT = (1, 0)
@@ -95,13 +97,18 @@ SOURCE = "meta_hrsl"
 # Countries whose Meta raster is unusable or missing, built from WorldPop instead
 # (ingest.config.WORLDPOP_COUNTRIES says why).
 SOURCE_FOR = {iso3: "worldpop_100m" for iso3 in WORLDPOP_COUNTRIES}
-# Places built into another country's pack from their own source, clipped to their own
-# outline: Meta's Australia file has no one on Norfolk Island, so WorldPop's ~2,200 there
-# are added to Australia's pack (the owner's choice, 2026-10-22). A place whose clip leaves
-# the country's outline out (boundaries.CLIP_LEAVES_OUT) is clipped to that outline less
-# what the country gives its neighbors (overlaps.added_clip_path) instead: Palestine's
-# people in East Jerusalem go to Israel's pack (2026-10-23).
-ADDED_TO = {"AUS": {"NFK": "worldpop_100m"}, "ISR": {"PSE": "worldpop_100m"}}
+# Places built into another country's pack from their own WorldPop file, which WorldPop
+# leaves out of the country's: Norfolk Island in Australia's (the owner's choice,
+# 2026-10-22), and Christmas Island and Cocos with it, which are in Australia's outline
+# (F-48: Meta's Australia file had held them, WorldPop's does not). Each file is counted
+# whole. A place whose clip leaves the country's outline out (boundaries.CLIP_LEAVES_OUT)
+# is clipped to that outline less what the country gives its neighbors
+# (overlaps.added_clip_path) instead: Palestine's people in East Jerusalem go to Israel's
+# pack (2026-10-23).
+ADDED_TO = {
+    "AUS": {"CCK": "worldpop_100m", "CXR": "worldpop_100m", "NFK": "worldpop_100m"},
+    "ISR": {"PSE": "worldpop_100m"},
+}
 PACK_CACHE = DATA_DIR / "packs"
 DEFAULT_COUNTRIES = ["CMR", "CAF"]
 MAX_PART_MB = 16.0  # raw; ~3 MB once gzipped (whole people compress well)
@@ -410,18 +417,22 @@ def build_country(
 
 
 def country_area(iso3: str) -> float:
-    """km^2 of the clipping outline (land only for a grown Natural Earth one)."""
-    from ingest.boundaries import land_area_km2
-    from ingest.overlaps import clip_path
+    """km^2 of the country's outline (land only for a grown Natural Earth one), less what a
+    clipped country gives a neighbor."""
+    from ingest.boundaries import land_area_km2, outline_path
+    from ingest.overlaps import clip_path, counted_whole
 
-    return round(land_area_km2(clip_path(iso3)), 1)
+    path = outline_path(iso3) if counted_whole(iso3) else clip_path(iso3)
+    return round(land_area_km2(path), 1)
 
 
-def clip_outline(iso3: str) -> Path:
+def clip_outline(iso3: str) -> Path | None:
     """The outline a country's raster is clipped to: its own, minus the overlaps it gives
-    to a neighbor (ingest/overlaps.py, F-30)."""
-    from ingest.overlaps import SPLIT_PATH, clip_path, load_split
+    to a neighbor (ingest/overlaps.py, F-30). None when the raster is counted whole (F-48)."""
+    from ingest.overlaps import SPLIT_PATH, clip_path, counted_whole, load_split
 
+    if counted_whole(iso3):
+        return None
     split = load_split()
     if iso3 not in split["countries"]:
         console.print(
@@ -546,10 +557,11 @@ def country_levels(iso3: str, source: str) -> tuple[dict, list[dict], str]:
     from ingest.overlaps import added_clip_path
     from ingest.pipeline import run_country
 
-    def levels_of(code: str, source: str, boundary: Path) -> dict:
+    def levels_of(code: str, source: str, boundary: Path | None) -> dict:
         base = SOURCES[source].base_resolution
         paths = raster_paths(code, source)
-        r = run_country(code, source, paths, base, boundary=boundary, console=console)
+        clip = boundary is not None
+        r = run_country(code, source, paths, base, clip=clip, boundary=boundary, console=console)
         return {**r.levels, base: (r.cells, r.pops)}
 
     levels = levels_of(iso3, source, clip_outline(iso3))
@@ -723,15 +735,33 @@ def build_country_overview(entry: dict, root: Path) -> tuple[bytes, dict]:
     return packed, {**part, "max_resolution": finest}
 
 
+def build_edge_overview(entry: dict, root: Path) -> tuple[bytes, dict] | None:
+    """A big country's res 7 alone, gzipped, and its `edge_overview` in the catalog (F-52).
+    None when its overview holds that level already, or its data stops short of it."""
+    finest = country_overview_finest(entry)
+    if finest is None or not finest < EDGE_COARSE <= int(entry["max_resolution"]):
+        return None
+    levels = merge([part_levels(root / p["url"], (EDGE_COARSE,)) for p in entry["parts"]])
+    iso3 = entry["iso3"]
+    packed, part = overview_file(
+        iso3, entry["name"], entry["source"], levels, entry["total"], f"{iso3}.edge"
+    )
+    return packed, {**part, "min_resolution": EDGE_COARSE, "max_resolution": EDGE_COARSE}
+
+
 def write_country_overviews(out: Path, entries: dict[str, dict]) -> list[dict]:
-    """Write each big country's overview beside the packs and note it on the entry."""
+    """Write each big country's overviews beside the packs and note them on the entry."""
     found = []
     for e in entries.values():
         e.pop("overview", None)
+        e.pop("edge_overview", None)
         enrich(e, out)
         if country_overview_finest(e) is not None:
             packed, e["overview"] = build_country_overview(e, out)
             (out / e["overview"]["url"]).write_bytes(packed)
+            if edge := build_edge_overview(e, out):
+                packed, e["edge_overview"] = edge
+                (out / e["edge_overview"]["url"]).write_bytes(packed)
             found.append(e)
     return found
 

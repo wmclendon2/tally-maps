@@ -14,6 +14,9 @@ import numpy as np
 import pytest
 
 from scripts.verify_cities import (
+    EXPLAINED,
+    MIN_PRESENCE,
+    PRESENCE_MIN_POP,
     Aggregate,
     City,
     CityResult,
@@ -21,6 +24,9 @@ from scripts.verify_cities import (
     city_box,
     load_cities,
     offset_km,
+    people_near,
+    presence,
+    report_presence,
     score_city,
 )
 
@@ -323,3 +329,35 @@ def test_countries_below_the_threshold_are_not_tested():
     stats = country_stats(results, min_cities=3)
     assert not any(c.tested for c in stats)
     assert permutation_test(results, stats, permutations=500, seed=3) == 1.0
+
+
+def test_people_near_counts_the_city_and_not_the_next_one():
+    here = people_near(CITY, synth_cells(CITY.lat, CITY.lng))
+    assert here > 50_000
+    # The same blob 18 km away: only the thin countryside is left within 10 km.
+    assert people_near(CITY, synth_cells(CITY.lat + 0.16, CITY.lng)) < here / 100
+
+
+def test_presence_asks_a_large_city_for_no_more_than_fits_in_its_middle():
+    town = City("Town", "XXX", 4.0, 9.7, 50_000)
+    metro = City("Metro", "XXX", 4.0, 9.7, 5_000_000)
+    assert presence(town, 25_000) == pytest.approx(0.5)
+    assert presence(metro, 500_000) == pytest.approx(1.0)
+
+
+def test_an_empty_city_fails_unless_it_is_explained():
+    """Fairbanks in Meta's USA file: 56,993 people, none of them in the raster."""
+    fairbanks = City("Fairbanks", "USA", 64.84, -147.71, 56_993)
+    healthy = City("Testville", "XXX", 4.0, 9.7, 50_000)
+    assert not report_presence([(healthy, 60_000.0), (fairbanks, 0.0)])
+    assert report_presence([(healthy, 60_000.0), (fairbanks, 62_212.0)])
+    (name, iso3), _ = next(iter(EXPLAINED.items()))
+    assert report_presence([(City(name, iso3, 0.0, 0.0, 50_000), 0.0)])
+
+
+def test_the_presence_check_covers_the_cities_it_was_made_for():
+    places = {(c.name, c.iso3) for c in load_cities(min_pop=PRESENCE_MIN_POP)}
+    for name in ("Fairbanks", "Bethel", "Kodiak", "Nome"):
+        assert (name, "USA") in places and (name, "USA") not in EXPLAINED
+    assert set(EXPLAINED) <= places, "an EXPLAINED place that is not checked"
+    assert 0 < MIN_PRESENCE < 1

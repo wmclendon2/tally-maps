@@ -158,6 +158,25 @@ median contrast 15×. A later run well outside that wants a look.
 Natural Earth 50m limits how many cities can be tested; its 10m populated places would
 raise that.
 
+## Empty cities (F-49)
+
+`verify_cities.py` tests where people are around a city, and passed while Meta's USA file had no
+one around Fairbanks, Bethel or Kodiak. So it also checks that there are any: each of the 1,189
+places of 1,000 people or more in `reference/cities.json`, whatever `--min-pop` says, must have
+within 10 km at least a quarter of Natural Earth's figure. The figure is capped at 500,000,
+since 95% of cities over a million have at least 479,000 people within 10 km and the rest of a
+wide city lies beyond; and a quarter falls in a gap in the shares found (0.20 to 0.27).
+
+- **Today's packs (WorldPop):** pass. The low ones are listed in the script with the reason
+  (`EXPLAINED`): four points Natural Earth puts up to 23 km off or where few people live,
+  Melekeok (Palau's people are mostly in Koror), and Safi and Laayoune in Morocco, where
+  WorldPop spreads a city's people over its province.
+- **The v79 packs (Meta):** fail, as they should: Fairbanks, Bethel, Kodiak, Nome, Prudhoe Bay,
+  Puerto Deseado and Utqiaġvik empty or nearly, and five more low.
+- **Morocco** is WorldPop's weak spot: 8 of 24 cities are low. Safi has 59,569 people within
+  10 km against 308,508 in the 2014 census, El Jadida 57,185 against 194,934, Khouribga 51,927
+  against 196,196. The raster itself is low there, and Meta has no file for Morocco (F-51).
+
 ## Browser parity
 
 ```bash
@@ -172,6 +191,40 @@ Normal and Fine. `browser_parity.py` serves a built `dist/`, runs
 each shape through `TallyStatic.query` in headless Chrome from empty storage, and compares
 the resolution, cell counts and totals. A small build runs only the cases its countries
 cover.
+
+The 35 cases (20 before F-28) cover boxes, real areas with ragged outlines in the USA, Canada,
+Spain, France, Moldova, Ukraine, India, Nepal, Vietnam and China (`reference/parity_shapes.geojson`,
+from Glottography), Greenland's coast, a circle across 180°, overlapping parts and a hole. No
+total is stored: each is worked out from the packs at run time.
+
+## The edge of a shape (F-52, 2026-12-15)
+
+Counting every hexagon by its center, at the size Normal draws, was measured against a plain
+cover of the whole shape at resolution 9: 18,965 real language and people-group areas (18,375
+with 100 people or more) and 20 parks.
+
+| How the edge is counted | 5th to 95th percentile | Over 5% off | Over 20% off |
+| --- | ---: | ---: | ---: |
+| Normal before (its own level) | -4.81% to +1.90% | 6.9% | 0.9% |
+| Fine before (one level finer) | -1.07% to +0.32% | 1.3% | 0.1% |
+| Two levels finer | -0.11% to 0.00% | 0.2% | 0.0% |
+| **The rule: res 9, or res 7 for huge shapes** | **0.00% to 0.00%** | **0.1%** | **0.0%** |
+
+- **By size:** shapes up to about 144,000 km² are now exact, against 3.5% to 12.4% of them over
+  5% off before. Beyond that, 1.8% are, against 29.1%.
+- **Direction:** big shapes more often lost people (a median -1.47% over 144,000 km²), and parks
+  gained them from the villages around: Comoé 15,152 → 5,418, Kruger 30,395 → 14,595, Kafue
+  10,391 → 4,499, Leuser 40,459 → 12,583, each now equal to the count at full detail.
+- **The same cells:** the walk gave exactly H3's own cover on 199 drawn shapes and on samples of
+  the real ones, invalid shapes, holes, overlapping parts and shapes across 180° among them
+  (`tests/test_edges.py` keeps a set of these).
+- **What it costs:** a shape drawn at resolution 6 (20,600 to 144,000 km²) used to read only an
+  overview, and now reads the parts its edge crosses: a median 6.2 MB on a first count where it
+  was 0.3 MB (95th percentile 17.5 MB). Resolution 7 and finer read what they did. A huge shape
+  takes a median 1.6 to 4.9 MB. Time fell for ragged outlines, as the new walk is faster than
+  H3's fill: Leuser 22 s → 8 s in Chrome slowed 4 times.
+- **One exception to "one total":** packs hold float32, so a hexagon of over 16.7 million people
+  is rounded, and a shape over all of India can differ by a few people between Normal and Fine.
 
 ## Files
 
@@ -388,11 +441,43 @@ Arunachal Pradesh in India; Aksai Chin in China; Abyei split between Sudan (103,
 South Sudan (41,433); Somaliland in Somalia; Abkhazia, South Ossetia and Transnistria in
 Georgia and Moldova (Meta's files).
 
+## Files counted whole (F-48, 2026-12-15)
+
+v80 clipped each WorldPop file to its country's outline grown 0.1°, and the new city check's
+longer list found Ushuaia nearly empty. The outlines were dropping 915,299 people in 72
+countries. Since shell v81 a WorldPop file is counted whole.
+
+| Check | Result |
+| --- | --- |
+| World total | 7,849,586,514 people (v80: 7,848,668,856; +917,658, of them 2,359 on Christmas Island and Cocos, which WorldPop leaves out of Australia's file) |
+| Each rebuilt pack against its file | 72 of 72 within 1 person; every level sums to the total |
+| People in two files | None: no pixel with people is in two of the 233 files, and none is inside the clips of the three Meta islands (`audit_overlaps.py`, exit 0) |
+| `verify_cities.py` | Passes, 1,192 places, Ushuaia, San Andrés and Poronaysk added |
+| `verify_country.py` (SLB, SWE, VNM, FRA, ARG, COL) | All pass |
+| `browser_countries.py` | 233 countries and 6 continents identical in the browser; peak memory 145 MB |
+| `browser_parity.py` | All 35 cases identical |
+| `browser_flow.py`, `browser_files.py`, `browser_links.py`, `browser_update.py` | All pass |
+
+| Place (within) | WorldPop's file | v80 | v81 |
+| --- | ---: | ---: | ---: |
+| Ushuaia, Argentina (20 km; 79,409 in the 2022 census) | 80,210 | 12,958 | 80,210 |
+| San Andrés, Colombia (20 km) | 49,883 | 0 | 49,883 |
+| Andrott, India (15 km) | 33,388 | 0 | 33,388 |
+| Car Nicobar, India (20 km) | 27,277 | 17 | 27,277 |
+| Poronaysk, Russia (20 km) | 17,861 | 0 | 17,856 |
+
+Most gained: India +560,998 (mostly Sagar Island, in the Ganges delta), Argentina +80,317,
+Colombia +55,585, Indonesia +43,703, China +41,318. **Still empty, in WorldPop's own files:**
+Kavaratti, Agatti and Minicoy (India; Kavaratti had 11,210 people in 2011) and the Cook
+Islands' northern atolls. Martinique, Gibraltar, the Caribbean Netherlands, Saint Helena,
+Svalbard and Tokelau still have no pack.
+
 ## WorldPop everywhere (F-36)
 
 Since 2026-12-15 (shell v80) every country is built from WorldPop Global2 R2025A
 (constrained, 100 m, 2020), except Micronesia, Palau, and Wallis and Futuna, which keep
-Meta's maps, and every clip is the outline grown 0.1°. Why: the two studies below and
+Meta's maps. In v80, the release these figures are from, every clip was the outline grown 0.1°
+(no longer: see above). Why: the two studies below and
 [DATA_SOURCES.md](DATA_SOURCES.md). Every land border is now between two WorldPop
 countries, so every outline overlap is kept by both clips (`overlaps.kept_by_both`) and
 none is cut along CGAZ. A country's area is now its whole geoBoundaries outline, as a

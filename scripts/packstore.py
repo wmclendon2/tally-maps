@@ -26,6 +26,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from build_packs import PACK_CACHE, coarse_parent, decode, unpack
 
 from ingest.config import MIN_RESOLUTION
+from ingest.resolve import Resolved
 
 Levels = dict[int, tuple[np.ndarray, np.ndarray]]
 
@@ -101,6 +102,31 @@ class PackStore:
             if pops.any():
                 out[iso3] = pops
         return out
+
+    def people(self, cells: list[str], res: int) -> np.ndarray:
+        """People in each of `cells` (hex strings, all at `res`), every pack added up."""
+        ids = np.array([int(c, 16) for c in cells], dtype=np.uint64)
+        pops = np.zeros(ids.size)
+        for p in self.by_country(ids, res, self.countries_for(ids)).values():
+            pops += p
+        return pops
+
+    def count_shape(self, r: Resolved) -> dict[str, float]:
+        """{cell: people} for a resolved shape, as static.js counts it (F-52): a cell wholly
+        inside with everyone in it, an edge cell with only those inside the shape. Cells with
+        no one are left out, and the total is the sum."""
+        whole, edge = r.split()
+        out = dict(zip(whole, self.people(whole, r.resolution).tolist(), strict=True))
+        under: dict[int, list[tuple[str, str]]] = {}  # level -> (edge cell, cell under it)
+        for cell, kids in edge.items():
+            for kid in kids:
+                under.setdefault(h3.get_resolution(kid), []).append((cell, kid))
+        for res, pairs in under.items():
+            for (cell, _), p in zip(
+                pairs, self.people([k for _, k in pairs], res).tolist(), strict=True
+            ):
+                out[cell] = out.get(cell, 0.0) + p
+        return {c: p for c, p in out.items() if p > 0}
 
     def check(self, iso3: str) -> list[str]:
         """What the browser relies on: hashes, headers, footprints and totals agree."""

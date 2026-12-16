@@ -28,18 +28,15 @@ but it is a deliberate choice.
 | F-25 | Make the app faster, first visit and large shapes | Shaped (big countries and shapes shipped) | M | ★★ | ✅ | — |
 | F-26 | First-visit welcome: a one-time hint, or open on an example count | Inbox | S | ★ | ✅ | Feedback from first-time users |
 | F-27 | Continuous integration: tests and lint on every push | Shaped (level 1 shipped) | S–M | ★★ | ✅ | — |
-| F-28 | Parity polygons outside Africa and Brazil (candidates picked) | Inbox | S | ★★ | ✅ | F-36 rebuild |
 | F-29 | Provenance per pack: the source file's address and hash | Inbox | S–M | ★ | ✅ | — |
 | F-34 | Tests with real language and people-group areas (load test done) | Inbox | S–M | ★★ | ✅ | — |
 | F-35 | Detail limits: measure the cost and accuracy of more cells (desktop measured) | Inbox | S (M if it leads to a change) | ★★ | ✅ | — |
 | F-40 | Open GeoPackage files in the File tab (F-02), with `sql.js` loaded only when one is opened | Inbox | M | ★★ | ✅ | — |
 | F-46 | WorldPop's thin layer over empty land: show it differently on the heatmap? (measured; About says so) | Inbox | S (M if it leads to a change) | ★★ | ✅ | F-36 |
 | F-47 | A later data year (2025 or 2026), or WorldPop's next release | Inbox | M | ★★ | ✅ | F-13, F-29 |
-| F-48 | Places with people and no pack (Martinique, Gibraltar, ...) or beyond the grown clip (Car Nicobar, San Andrés) | Inbox | S–M | ★★ | ✅ | F-36 |
-| F-49 | A city check that catches an empty city (Alaska's passed) | Inbox | S | ★★ | ✅ | — |
+| F-48 | Places with people and no pack: Martinique, Gibraltar, the Caribbean Netherlands, Saint Helena, Svalbard, Tokelau (the islands half shipped) | Inbox | S | ★★ | ✅ | WorldPop's server, down 2026-12-15 |
 | F-50 | Say how far a small shape's count can be trusted | Inbox | S | ★★ | ✅ | — |
-| F-51 | WorldPop's weak spots: Uzbekistan's provinces, India's districts, the Niger Delta | Inbox | S–M | ★★ | ✅ | F-36 |
-| F-52 | Normal detail overcounts large sparse shapes: edge hexagons pull in villages outside | Inbox | S–M | ★★★ | ✅ | — |
+| F-51 | WorldPop's weak spots: Morocco's cities, Uzbekistan's provinces, India's districts, the Niger Delta | Inbox | S–M | ★★ | ✅ | F-36 |
 
 Numbers missing from this board (F-24) are items about the hosted site, which this repo
 does not cover.
@@ -538,29 +535,6 @@ Candidates still open:
   help. If they find **Draw a shape** at once, drop it. Two shapes: a bubble by **Draw a
   shape** shown once (remembered on the device), or open on an example already counted
   (Cameroon, as on the link-preview card), which downloads data before anyone asks.
-- **F-28:** `scripts/static_parity.py` covers Africa and Brazil only. Add a USA and an
-  India shape, a European border, a Greenland coast, and Detroit–Windsor (since F-36 a
-  border between two WorldPop countries whose overlap both keep, no longer a seam between
-  sources). Candidates picked 2026-12-14 from the real areas of F-34, small (under 1,000
-  corners) and valid. Only Glottography's areas (Asher and Moseley 2007, CC BY 4.0,
-  credited) or drawn boxes may go in the repo: the people-group set's license is unclear
-  (its text says CC BY 4.0, its link the CC BY-NC 4.0 deed), so none of its shapes or
-  figures goes in until that is settled.
-
-  | Theme | Area | Countries | Corners |
-  | --- | --- | --- | ---: |
-  | USA | Glottography traditional 571 "Barbareño" (Santa Barbara, 3,062 km²) | USA | 108 |
-  | European border | Glottography 610 "Basque" | ESP, FRA | 87 |
-  | A small European border | Glottography 1660 "Gagauz" | MDA, UKR | 21 |
-  | USA–Canada, urban | Glottography traditional 4432 "Nooksack" (Surrey, Abbotsford and Bellingham, 2,071 km²) | CAN, USA | 64 |
-  | USA–Canada, larger | Glottography traditional 6409 "Western Abenaki" (Vermont and southern Quebec) | USA, CAN | 53 |
-  | A small border, few people | Glottography 3107 "Laghuu" | VNM, CHN | 24 |
-  | Detroit–Windsor | A drawn box: no area in either set covers both cities with people on both sides | USA, CAN | — |
-  | Overlapping parts (the `resolve.py` fix, fccc220) | Two half-overlapping drawn squares over Yaoundé | CMR | — |
-
-  Still to find: an India shape and a Greenland coast from Glottography or a drawn box
-  (Nuuk), and a shape across 180° (Fiji's case is a box today). The expected totals come
-  from the packs built since F-36, like every case's.
 - **F-29:** record each pack's source file address (HDX or WorldPop) and the download's
   sha256 in its header and the catalog: a pack format minor bump.
 - **F-33:** a whole continent at the head of each group in the Country tab. Decided
@@ -670,21 +644,12 @@ Candidates still open:
   Moving to a later year or release rebuilds and renames every pack and changes every
   total, so it waits for F-29 (which file a pack came from) and F-13 (refreshing saved
   packs, and saying a number changed). Effort: M.
-- **F-48:** found by F-34 and the F-36 trial. Places with people and no pack: Martinique
+- **F-48:** found by F-34 and the F-36 trial. The islands half shipped in v81: WorldPop's files
+  are counted whole. Left: the six places in WorldPop's list that no pack covers, Martinique
   (356,615 people in 2020 by the UN's estimate), Gibraltar (36,173), Bonaire, Sint Eustatius
-  and Saba (26,453), Saint Helena (5,430), Tokelau (2,128) and Svalbard; WorldPop's census
-  table lists each, so a file probably exists. Islands farther from their country's outline
-  than the 0.1° grow: Car Nicobar (India; 17 people in the trial build), San Andrés and
-  Providencia (Colombia), and the Solomon Islands' Ontong Java and Sikaiana and the Cook
-  Islands' outer atolls, which read empty in both builds. And atolls partly beyond the grow
-  (F-38): the Marshall Islands (2,440 people of WorldPop's file), the Maldives (9,039) and
-  Tuvalu (107). Check each against WorldPop's files, then add packs or widen the clip.
-  Effort: S to check, S–M to build.
-- **F-49:** found by F-34. Meta's USA file had no one around Fairbanks, Bethel or Kodiak,
-  and `verify_cities.py` passed, since it tests where people are around a city, not whether
-  there are any. Add a check that each city in `reference/cities.json` has people within a
-  few kilometers, in proportion to its size. It would also have caught Oman's desert city
-  the other way (people with no city). Effort: S.
+  and Saba (26,453), Saint Helena (5,430), Tokelau (2,128) and Svalbard. WorldPop's server was
+  down on 2026-12-15. geoBoundaries has outlines for all but Svalbard (Natural Earth's).
+  Effort: S.
 - **F-50:** F-32 measured how far the finest answers can be trusted: against the Dutch
   100 m census grid both sources misplace about a third of people in 0.1 km² hexagons, and
   for a 1 km circle around a place Meta and WorldPop differ by a median 28%. About already
@@ -692,19 +657,15 @@ Candidates still open:
   small shape (a few hexagons, a village) is a rough figure, or a count could say so when
   it is read at resolution 9. Wording first, in every language. Effort: S.
 - **F-51:** found by F-32, left after F-36. Places where WorldPop may be the weaker source:
+  Morocco (found by F-49: 8 of 24 cities low, Safi 59,569 people within 10 km against 308,508 in
+  the 2014 census, its people spread over the province; Meta has no file for it); three of
+  India's Lakshadweep islands, empty in the file (Kavaratti had 11,210 people in 2011);
   Uzbekistan (Jizzakh and Sirdaryo at twice their official share, not verified), India's
   districts (WorldPop's input is 35 state totals; Bangalore 8.3 M against Meta's 15.3 M, no
   census since 2011 to settle it), and the Niger Delta (an area where Meta finds ten times
   WorldPop's people). Check against census figures or imagery; where WorldPop is wrong, a
   per-country source (as for the three islands) or a bottom-up grid. Effort: S to check,
   M to act.
-- **F-52:** found by F-46's park measurements, in both sources. At Normal a big shape is
-  counted in res-6 or res-7 hexagons, and the edge hexagons whose centers fall inside take
-  in villages beyond the boundary: Comoé National Park 14,447 at Normal against 4,524 at
-  res 9, Kruger 21,175 against 6,783 (Meta's packs). Fine closes most of the gap. Options:
-  count edge hexagons from their finer children (needs more cells read), or move Normal a
-  level finer where the shape is sparse. Measure over F-34's real areas first; any change
-  goes in `resolve.py` and static.js together (parity). Effort: S to measure, M to change.
 - **F-18:** parked because it needs a server and conflicts with the privacy promise.
   Revisit if F-02 shows demand beyond what a browser can handle.
 
@@ -759,3 +720,7 @@ Candidates still open:
 | F-32 | Meta and WorldPop compared for all 195 countries Meta covers, and against census counts in Europe, the Netherlands, Burkina Faso and the USA (measured): WorldPop closer in most places; defects found in 13 Meta files and in Tally's own clip | 2026-12-14 |
 | F-38 | Atolls and small islands inside the clip: Kiribati 93,423 → 116,559, Solomon Islands 389,420 → 733,814, Guyana, the Bahamas and the Marshall Islands, by growing every clip 0.1° (with F-36) | 2026-12-15 |
 | F-36 | WorldPop everywhere: every country from WorldPop 2020 (100 m) but Micronesia, Palau, and Wallis and Futuna (Meta), with every clip grown 0.1°; 7,848,668,856 people, none counted twice; About says where the numbers come from (shell v80) | 2026-12-15 |
+| F-52 | The edge of a drawn shape counted in finer hexagons: exact up to about 144,000 km², and Normal and Fine give one total (Comoé National Park 15,152 → 5,418, Kruger 30,395 → 14,595); shapes over 5% off 6.9% → 0.1% (shell v81) | 2026-12-15 |
+| F-48 | Coasts and islands the outlines cut off: WorldPop's files counted whole, +917,658 people in 72 countries (Ushuaia, San Andrés, Car Nicobar, Sagar Island, Poronaysk); six places still without a pack (shell v81) | 2026-12-15 |
+| F-49 | A city check that catches an empty city: 1,192 places against Natural Earth's figures; it fails on Meta's old packs and found Morocco's weak cities | 2026-12-15 |
+| F-28 | Parity shapes beyond Africa and Brazil: 35 cases, real speaker areas from Glottography among them | 2026-12-15 |

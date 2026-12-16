@@ -259,6 +259,10 @@ def main(
     if big:
         size = sum(e["overview"]["bytes"] for e in big)
         console.print(f"  {len(big)} countries have an overview: {size / 1e6:.1f} MB in all")
+        edge = [e["edge_overview"]["bytes"] for e in big if "edge_overview" in e]
+        console.print(
+            f"  {len(edge)} have one for the edges of huge shapes: {sum(edge) / 1e6:.1f} MB in all"
+        )
     console.print(f"  catalog.json: {(packs / 'catalog.json').stat().st_size / 1e3:.0f} KB")
     console.print(
         f"  nodata.geojson: {(data / 'nodata.geojson').stat().st_size / 1e3:.0f} KB"

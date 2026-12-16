@@ -1,6 +1,6 @@
 # Meta or WorldPop? How Tally chose one population source
 
-*A report on the data analysis behind Tally v80, 15 December 2026.*
+*A report on the data analysis behind Tally v80 and v81, 15 December 2026.*
 *Written by Claude (Anthropic's AI model), who did the work at the direction of Woody
 McLendon, Tally's maintainer.*
 
@@ -24,13 +24,16 @@ Tally's own counter, and checked a rebuilt site end to end. What I found:
   USA 7% short, and most Alaskan towns empty. Meta stopped updating its maps in 2024.
 - **Tally itself was losing 35 million people** at coasts, because the country outlines it
   used to cut each map run inland of the real shore. Central Buenos Aires read zero.
+- **Tally also counted the edge of big shapes too roughly.** A national park could read two or
+  three times its people, from villages just outside it.
 - **WorldPop has its own weak spots,** notably three Pacific islands, where its map falls
-  well short of the census.
+  well short of the census, and several cities in Morocco.
 
 On 15 December 2026 Tally moved to **WorldPop for every country except Micronesia,
-Palau, and Wallis and Futuna** (which keep Meta's), with **2020** as the data year, and
-every country's outline widened to take in its coast. The world total rose 1.0%, to
-7,848,668,856. Every check of the rebuilt site passed. This report says what I did, what I
+Palau, and Wallis and Futuna** (which keep Meta's), with **2020** as the data year (v80). Later
+the same day v81 stopped trimming WorldPop's maps to outlines at all, and began counting the
+edge of a drawn shape exactly, or close to it for the very largest. The world total rose 1.0%,
+to 7,849,586,514. Every check of the rebuilt site passed. This report says what I did, what I
 found, what changed, and what it means for people who rely on Tally's numbers.
 
 ## The question
@@ -109,6 +112,13 @@ own total; the browser's answer against the Python reference for every country a
 continent; no person counted in two countries; cities where they should be; and the app's
 own flows (drawing, files, shared links, an open tab across a release).
 
+### 6. Looked for empty cities, and measured the edges of shapes
+
+After v80 I added a check that 1,189 cities and towns have people near them, in proportion to
+their size, and compared WorldPop's files with Tally's data around 6,900 cities. I also counted
+the same 18,965 areas and 20 national parks at the finest detail, to see how far Tally's usual
+way of counting a shape's edge was from it.
+
 ## What I found
 
 ### WorldPop is closer to the census in most tests
@@ -161,23 +171,46 @@ Meta's maps are no longer updated, so none of this would be fixed at the source.
 
 ### Tally's own outlines were cutting off 35 million people
 
-This one was Tally's mistake, not either source's. Tally cuts each map to the country's
+This one was Tally's mistake, not either source's. Tally cut each map to the country's
 outline, and the outlines it used (geoBoundaries) are simplified and often run inland of
 the real coast. Measured against WorldPop's files, which hold only their own country, the
 cut dropped **35.4 million people** over 195 countries: 21.7 million in India, 3.6
 million in Argentina, 2.6 million in Bangladesh. A 5 km circle around the Obelisco in
 central Buenos Aires read **zero**; WorldPop's map holds 1.06 million there. Much of
 Mumbai, Kochi, Cartagena, central Stockholm, Busan and Abidjan's lagoon shore were
-undercounted, and whole islands of the Solomons and the Bahamas were missing. The fix is
-simple: each outline is now widened by 0.1° (about 10 km) before cutting. WorldPop's files
-already stop at the border, so the wider outline takes in the coast without taking in a
-neighbor's people.
+undercounted, and whole islands of the Solomons and the Bahamas were missing.
 
-| Country | Before | Now | Latest census |
+v80 widened each outline by 0.1° (about 10 km) before cutting, which brought back nearly all of
+them. The check for empty cities then showed it was not enough: 915,299 people in 72 countries
+were still cut off. Ushuaia, in Argentina, read 12,958 people within 20 km where WorldPop's map
+holds 80,210 (its 2022 census: 79,409); San Andrés, in Colombia, read zero, where the map holds
+49,883. So v81 does not cut WorldPop's maps at all. Each already stops at its country's border,
+and I checked that no square with people is in two of them, so each is now counted whole. The one
+exception is the Palestinian Territories' map, divided with Israel's as before.
+
+| Country | Before v80 | Now (v81) | Latest census |
 | --- | ---: | ---: | --- |
-| Kiribati | 93,423 | 116,559 | 119,940 (2020) |
-| Solomon Islands | 389,420 | 733,814 | 721,956 (2019) |
-| Marshall Islands | 48,046 | 40,921 | 42,418 (2021) |
+| Kiribati | 93,423 | 117,068 | 119,940 (2020) |
+| Solomon Islands | 389,420 | 735,473 | 721,956 (2019) |
+| Marshall Islands | 48,046 | 43,361 | 42,418 (2021) |
+
+### The edge of a big shape was counted too roughly
+
+This one was Tally's too. A big shape was counted in big hexagons, each fully in or fully out by
+its center, so it took in villages outside and left out some inside. Against a count at the
+finest detail, over the 18,375 real areas with 100 people or more:
+
+| | Off by more than 5% | Off by more than 20% |
+| --- | ---: | ---: |
+| Normal detail, before | 6.9% of areas | 0.9% |
+| Fine detail, before | 1.3% | 0.1% |
+| Now, at either | 0.1% | 0.0% |
+
+Very large areas more often came out low (a median 1.5% low over 144,000 km²), and parks came
+out high: Comoé in Côte d'Ivoire read 15,152 people and now reads 5,418; Kruger in South Africa
+30,395, now 14,595. Tally now splits the hexagons on the edge into smaller and smaller ones. For
+shapes up to about 144,000 km² the count equals the one at the finest detail; for larger ones it
+is close to it.
 
 ### WorldPop has weak spots too
 
@@ -186,6 +219,12 @@ neighbor's people.
 - **Wallis and Futuna:** 8,317 people against the UN's 11,616.
 - **Palau:** over half its people placed in Ngiwal, a state of a few hundred; Koror, home
   to about 11,000, reads 286.
+- **Morocco:** 8 of the 24 cities checked read too low, some by far, because the map spreads their people
+  over the province. Safi has 59,569 people within 10 km; its 2014 census counted 308,508. El
+  Jadida and Khouribga are the same. Meta has no map of Morocco, so there is nothing better to
+  switch to.
+- **Three of India's Lakshadweep islands** (Kavaratti, Agatti and Minicoy) are empty in
+  WorldPop's map. Kavaratti had 11,210 people in 2011.
 - **Uzbekistan,** probably: two provinces at twice their official share (not verified).
 - **Coarse inputs:** WorldPop often spreads census counts from larger units than Meta did.
   In India it starts from 35 state totals where Meta had 5,967 sub-districts. For a
@@ -197,7 +236,8 @@ neighbor's people.
 
 With national totals equalized, the two maps placed about 27% of people in different 0.1
 km² hexagons, 17% at 5 km², 7.5% at 250 km² and under 3% at the level of provinces. For
-the real areas, moving from Meta to WorldPop changed a typical count by:
+the real areas, moving from Meta to WorldPop changed a typical count (measured before the
+edge of a shape was counted more finely) by:
 
 | Area size | Typical change, either way |
 | --- | ---: |
@@ -240,33 +280,37 @@ WorldPop counts more, and in the worst (Pendjari, Benin) a 10 km circle Meta lea
 reads about 130 people. Over 431 random 50 km boxes of countryside, the layer is a median
 1.6% of WorldPop's answer. Tally's About page now says so.
 
-## What changed in Tally v80
+## What changed in Tally v80 and v81
 
 - **WorldPop Global2 (R2025A, constrained, 100 m, year 2020) for 230 countries and
   territories;** Meta's 30 m maps for Micronesia, Palau, and Wallis and Futuna. None of
   the three has a land border, so no shape mixes the two.
-- **Every outline widened 0.1° to take in the coast.** The world total is 7,848,668,856.
+- **Every WorldPop map counted whole** (v81; v80 cut them to outlines widened 0.1°). Coasts and
+  islands are no longer cut off. The world total is 7,849,586,514.
+- **The edge of a drawn shape counted at fine detail** (v81). Normal and Fine now give the same
+  total; Fine only draws smaller hexagons. The first count of a mid-size shape (about 20,000 to
+  144,000 km²) downloads more than before, typically about 6 MB.
 - **No one is counted in two countries.** Every WorldPop map stops at the border, so
-  where two countries' outlines overlap there is no one to split. Checked over all 368
-  pairs of touching countries.
+  where two countries' outlines overlap there is no one to split. Checked square by square
+  over all the maps.
 - **A country's area is its whole outline;** India's grew 4% (its outline includes the
   Kashmir it claims).
 - **About explains the sources** in all five of Tally's languages, says that a count saved
   before December 2026 may differ, and describes the thin layer.
 
 The rebuilt site passed every check:
-- the packs hold 99.988% of their WorldPop files' people (208 of 230 within 0.1%);
+- Tally's data holds everyone in WorldPop's files (7,849,441,630 people; v80 held 99.988%);
 - the browser gives the same total as the Python reference for all 233 countries and 6
   continents;
-- no country's cities stand out as misplaced;
+- no country's cities stand out as misplaced, and no city is empty without a known reason;
 - drawing, files, shared links and an open tab across the release all work.
 
 ## What it means going forward
 
 **For people using Tally's numbers:**
-- **Expect changed numbers.** A shape counted before v80 may now read differently: by a
-  few percent for large areas, by a quarter or more for small, sparse ones. Count it
-  again.
+- **Expect changed numbers.** A shape counted before v81 may now read differently: by a
+  few percent for large areas, by a quarter or more for small, sparse ones, and by more for
+  some parks, coasts and islands. Count it again.
 - **Treat small areas with care.** Below about 100 km², the two best open maps disagree by
   a quarter or more, and against the census both misplace about a third of people at
   Tally's finest hexagons. A count for a village or a neighborhood is an estimate of
@@ -275,11 +319,9 @@ The rebuilt site passed every check:
   percent, and WorldPop agreed with the census best.
 - **Sparse areas carry a thin layer.** In parks, desert and forest, a count of a few
   hundred may be mostly modeled spread, not homes.
-- **Large, sparse shapes at Normal detail can run high.** At Normal, a big shape is
-  counted in big hexagons, and edge hexagons whose centers fall inside also bring in
-  villages just outside: a national park read 14,447 at Normal and 4,524 at the finest
-  level. This affects both sources and is on Tally's list to fix. Until then, use
-  Fine for such shapes.
+- **Normal or Fine, the total is the same.** Pick Fine for a more detailed map, not a better
+  number.
+- **Check Moroccan cities against the census.** WorldPop's map puts too few people in several.
 
 **For Tally:**
 - **One source to keep current.** WorldPop publishes every year to 2030. Tally stays on
@@ -287,10 +329,10 @@ The rebuilt site passed every check:
   that lets people see what changed.
 - **Watch the alpha release.** If WorldPop revises its maps, Tally will rebuild and check
   again.
-- **Open items:** islands and small territories still beyond the outlines (Car Nicobar,
-  San Andrés) or with no data (Martinique, Gibraltar); WorldPop's weak spots (Uzbekistan,
-  India's districts, the Niger Delta); a check that catches an empty city; and saying how
-  far a small count can be trusted.
+- **Open items:** territories with no data yet (Martinique, Gibraltar, the Caribbean
+  Netherlands, Saint Helena, Svalbard, Tokelau), which WorldPop lists and Tally will add;
+  WorldPop's weak spots (Morocco's cities, Uzbekistan, India's districts, the Niger Delta);
+  and saying how far a small count can be trusted.
 
 ## Limits of this analysis
 

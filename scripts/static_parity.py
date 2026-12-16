@@ -9,18 +9,21 @@ and sums the cells from the packs decoded in Python. web/static.js must give the
 resolution, cell counts and totals for each: run `TallyStatic.query` on the same polygons
 in the demo page and compare (scripts/browser_parity.py does that in headless Chrome).
 Covers one-part and multi-part countries, cross-border boxes, islands, open ocean, a
-sub-cell polygon, the Fine step and longitudes past 180. A case whose countries are not in the pack directory
+sub-cell polygon, the Fine step and longitudes past 180; and, since F-28, real areas with
+ragged outlines (reference/parity_shapes.geojson) and drawn shapes that are not boxes, on
+every continent with people. Nothing here is a stored answer: every total is worked out from the
+packs at run time, so a data or counting change needs no edit. A case whose countries are not in the pack directory
 is skipped, so the same list works for a three-country demo and for the full set.
 """
 
 from __future__ import annotations
 
 import json
+import math
 import sys
 from pathlib import Path
 from typing import Annotated
 
-import numpy as np
 import typer
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -31,7 +34,40 @@ from packstore import PackStore
 from ingest.config import ROOT
 from ingest.resolve import resolve
 
-# name: (west, south, east, north), detail
+# Real areas, by the "case" in their properties: speaker areas from Glottography (CC BY
+# 4.0, credited in the file and in NOTICE.md), their outlines as published.
+SHAPES = ROOT / "reference" / "parity_shapes.geojson"
+
+
+def ring(lng, lat, radius_km, corners=48):
+    """A circle as the app draws one: longitudes run on past 180."""
+    dlat = radius_km / 111.195
+    dlng = dlat / math.cos(math.radians(lat))
+    turns = [2 * math.pi * i / corners for i in range(corners)]
+    pts = [[lng + dlng * math.cos(a), lat + dlat * math.sin(a)] for a in turns]
+    return [*pts, pts[0]]
+
+
+def square(w, s, e, n):
+    return [[w, s], [e, s], [e, n], [w, n], [w, s]]
+
+
+# Drawn shapes a box cannot stand for.
+DRAWN = {
+    "taveuni-circle": {"type": "Polygon", "coordinates": [ring(179.95, -16.85, 50)]},
+    # One part half over the other: the people in both are counted once (fccc220).
+    "yaounde-overlapping-parts": {
+        "type": "MultiPolygon",
+        "coordinates": [[square(11.42, 3.78, 11.56, 3.98)], [square(11.49, 3.78, 11.63, 3.98)]],
+    },
+    # The middle of the city cut out.
+    "yaounde-hole": {
+        "type": "Polygon",
+        "coordinates": [square(11.42, 3.78, 11.62, 3.98), ring(11.52, 3.87, 4)],
+    },
+}
+
+# name: (west, south, east, north) or the name of a shape above, detail
 CASES = {
     "yaounde": ((11.42, 3.78, 11.62, 3.98), 0),
     "yaounde-fine": ((11.42, 3.78, 11.62, 3.98), 1),
@@ -55,6 +91,22 @@ CASES = {
     # Added 2026-11-05 (F-39): longitudes past 180, as a circle or a drawn shape gives them.
     "taveuni-across-180": ((179.7, -17.1, 180.3, -16.5), 0),  # FJI on both sides of the line
     "lau-past-180": ((181.0, -18.4, 181.4, -18.0), 0),  # FJI, every corner past the line
+    # Added 2026-12-15 (F-28): beyond Africa and Brazil, and beyond boxes.
+    "barbareno": ("barbareno", 0),  # Santa Barbara's coast, 108 corners
+    "barbareno-fine": ("barbareno", 1),
+    "nooksack-fine": ("nooksack", 1),  # Surrey, Abbotsford and Bellingham
+    "western-abenaki": ("western-abenaki", 0),  # Vermont and southern Quebec
+    "basque": ("basque", 0),  # across the Pyrenees
+    "basque-fine": ("basque", 1),
+    "gagauz-fine": ("gagauz", 1),  # Moldova and Ukraine
+    "laghuu": ("laghuu", 0),  # two parts on the border of Vietnam and China, few people
+    "bundeli": ("bundeli", 0),  # central India
+    "bhojpuri-fine": ("bhojpuri", 1),  # crowded land on the border of India and Nepal
+    "nuuk": ((-52.2, 64.0, -51.0, 64.5), 0),  # fjords and islands
+    "detroit-windsor": ((-83.3, 42.15, -82.8, 42.5), 0),  # both files hold people here
+    "taveuni-circle-fine": ("taveuni-circle", 1),
+    "yaounde-overlapping-parts": ("yaounde-overlapping-parts", 0),
+    "yaounde-hole": ("yaounde-hole", 0),
 }
 # The countries each case needs; a case runs only when all of them are packed.
 NEEDS = {
@@ -78,33 +130,52 @@ NEEDS = {
     "busia-border": {"KEN", "UGA"},
     "taveuni-across-180": {"FJI"},
     "lau-past-180": {"FJI"},
+    "barbareno": {"USA"},
+    "barbareno-fine": {"USA"},
+    "nooksack-fine": {"CAN", "USA"},
+    "western-abenaki": {"CAN", "USA"},
+    "basque": {"ESP", "FRA"},
+    "basque-fine": {"ESP", "FRA"},
+    "gagauz-fine": {"MDA", "UKR"},
+    "laghuu": {"CHN", "VNM"},
+    "bundeli": {"IND"},
+    "bhojpuri-fine": {"IND", "NPL"},
+    "nuuk": {"GRL"},
+    "detroit-windsor": {"CAN", "USA"},
+    "taveuni-circle-fine": {"FJI"},
+    "yaounde-overlapping-parts": {"CMR"},
+    "yaounde-hole": {"CMR"},
 }
 
 
 def box(w, s, e, n):
-    return {"type": "Polygon", "coordinates": [[[w, s], [e, s], [e, n], [w, n], [w, s]]]}
+    return {"type": "Polygon", "coordinates": [square(w, s, e, n)]}
+
+
+def shapes() -> dict:
+    """{name: geometry} of every case that is not a box."""
+    features = json.loads(SHAPES.read_text())["features"]
+    return {**{f["properties"]["case"]: f["geometry"] for f in features}, **DRAWN}
 
 
 def expected(store: PackStore) -> dict:
     """{case: the API's answer from these packs} for every case whose countries are packed."""
     base = max(e["max_resolution"] for e in store.entries.values())
+    named = shapes()
     out = {}
-    for name, (bounds, detail) in CASES.items():
+    for name, (area, detail) in CASES.items():
         if not NEEDS[name] <= set(store.entries):
             continue
-        geo = box(*bounds)
+        geo = named[area] if isinstance(area, str) else box(*area)
         r = resolve(geo, base, detail=detail)
-        ids = np.array([int(c, 16) for c in r.cells], dtype=np.uint64)
-        pops = np.zeros(ids.size)
-        for p in store.by_country(ids, r.resolution, store.countries_for(ids)).values():
-            pops += p
+        people = store.count_shape(r)
         out[name] = {
             "geometry": geo,
             "detail": detail,
             "resolution": r.resolution,
             "cell_count": len(r.cells),
-            "populated_cells": int((pops > 0).sum()),
-            "total": float(pops.sum()),
+            "populated_cells": len(people),
+            "total": sum(people.values()),
         }
     return out
 

@@ -369,7 +369,7 @@ def test_a_place_added_to_a_country_is_clipped_to_what_the_country_keeps(
     assert outline_shape(path).equals(box(0, 0, 1.5, 1))
     assert ov.added_clip_path("AAA", "PPP", split_doc(), units=UNITS) == path  # cached
     # A place that leaves no country's outline out is clipped to its own.
-    assert ov.added_clip_path("BBB", "CCC", split_doc()) == boundaries["CCC"]
+    assert ov.added_clip_path("BBB", "CCC", split_doc()) is None  # counted whole
 
 
 def test_a_grown_outline_is_grown_once(boundaries, monkeypatch):

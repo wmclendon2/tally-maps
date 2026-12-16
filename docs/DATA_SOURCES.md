@@ -151,11 +151,9 @@ code into the same hexagons inside the same outlines. Method and full results:
 ## The move to WorldPop (decided 2026-12-15)
 
 **What was decided:** WorldPop Global2 R2025A, constrained, 100 m, year 2020, for every
-country, except Micronesia, Palau, and Wallis and Futuna, which keep Meta's maps. Every
-clip is the outline grown 0.1° (about 10 km north-south, less east-west away from the
-equator), which takes in the coast. Since WorldPop's files each hold only their own
-country's people, no outline overlap between two of them needs cutting: both clips keep
-it.
+country, except Micronesia, Palau, and Wallis and Futuna, which keep Meta's maps. WorldPop's
+files each hold only their own country's people, so each is counted whole (F-48; the first
+release, v80, clipped them to outlines grown 0.1°, which still lost 915,299 people).
 
 **Why:**
 - Closer to the census where it could be tested, and the lead held where WorldPop had not
@@ -173,10 +171,10 @@ file holds 33% fewer people than the UN total it is meant to match, with outer C
 empty. Wallis and Futuna's holds 8,317 people in 2020 against the UN's 11,616. Palau's
 puts 9,068 of its 17,102 people in Ngiwal, a state of a few hundred, and 286 in Koror,
 home to about 11,000. None of the three has a land border, so no shape mixes the two
-sources. Their clips are grown too, which added the people their plain outlines cut off:
+sources. Their clips are grown 0.1°, which added the people their plain outlines cut off:
 3,442 in Micronesia, 458 in Palau, 280 in Wallis and Futuna.
 
-**Why every clip is grown:** geoBoundaries' outlines are generalized and often run inland
+**Why outlines no longer clip WorldPop's files:** geoBoundaries' outlines are generalized and often run inland
 of the real coast. Over the 195 countries they cut off 35.4 M of WorldPop's people: much
 of Mumbai, all of central Buenos Aires, Kochi and Kollam, Cartagena, central Stockholm,
 Abidjan's lagoon shore, Busan, whole islands of the Solomons and the Bahamas. Meta's

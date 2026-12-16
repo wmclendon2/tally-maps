@@ -3,7 +3,7 @@
  "_url": "https://github.com/nvkelso/natural-earth-vector",
  "_license": "public domain",
  "_fetched": "2026-09-19",
- "_note": "lat/lng is a single point for the place, not a city outline. pop_max/pop_min bracket the urban agglomeration vs city-proper estimates and are only used as a loose magnitude check.",
+ "_note": "lat/lng is a single point for the place, not a city outline. pop_max/pop_min bracket the urban agglomeration vs city-proper estimates and are only used as a loose magnitude check. Ushuaia, San Andrés and Poronaysk are added from the 1:10m populated places (2026-12-15): Tally's outlines had cut each off (F-48).",
  "cities": [
   {
    "name": "Oranjestad",
@@ -300,6 +300,14 @@
    "lng": -65.89997,
    "pop_max": 3305,
    "pop_min": 3305
+  },
+  {
+   "name": "Ushuaia",
+   "iso3": "ARG",
+   "lat": -54.79,
+   "lng": -68.31,
+   "pop_max": 58028,
+   "pop_min": 42939
   },
   {
    "name": "Yerevan",
@@ -3180,6 +3188,14 @@
    "lng": -70.17361,
    "pop_max": 5917,
    "pop_min": 5917
+  },
+  {
+   "name": "San Andrés",
+   "iso3": "COL",
+   "lat": 12.56214,
+   "lng": -81.69033,
+   "pop_max": 58257,
+   "pop_min": 58257
   },
   {
    "name": "Moroni",
@@ -7932,6 +7948,14 @@
    "lng": 162.3336,
    "pop_max": 0,
    "pop_min": 0
+  },
+  {
+   "name": "Poronaysk",
+   "iso3": "RUS",
+   "lat": 49.24155,
+   "lng": 143.085,
+   "pop_max": 16677,
+   "pop_min": 14433
   },
   {
    "name": "Kigali",

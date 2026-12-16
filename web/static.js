@@ -30,6 +30,9 @@ const TallyStatic = (() => {
   const AUTO_TARGET_CELLS = 4000;
   const MAX_CELLS_LIMIT = 40000;
   const MAX_DETAIL = 2;
+  // The level a shape's edge is counted at (F-52), from the level Normal shows it at.
+  const EDGE_FULL_FROM = 6;
+  const EDGE_COARSE = 7;
   // scripts/build_packs.py FORMAT[0]: a pack with another major is refused, not misread.
   const PACK_MAJOR = 1;
 
@@ -56,7 +59,8 @@ const TallyStatic = (() => {
   // Overview packs, coarse levels only (F-33, F-25). Not in `parts` or `byRoot`: a continent's
   // must never be read for a drawn shape, or it would count the same people twice.
   const overviews = new Map();
-  // A big country's overview, by iso3. It holds exactly what the country's parts hold at its
+  // A big country's overviews, by iso3: one of its coarse levels, and one of res 7 alone for
+  // the edges of huge shapes (F-52). Each holds exactly what the country's parts hold at its
   // levels, so it may stand in for them, all of them or none: see standIns().
   const countryOverviews = new Map();
   // Overviews the catalog listed and the host answered "gone" for. Names mean one content, so
@@ -328,10 +332,9 @@ const TallyStatic = (() => {
   // country saved for offline use keeps reading its own parts, with nothing to download.
   async function standIns(needed, res) {
     const out = new Map();
-    const usable = needed.filter((p) => {
-      const o = countryOverviews.get(p.iso3);
-      return o?.maxRes >= res && !notServed.has(o.url);
-    });
+    const holder = (iso3) =>
+      (countryOverviews.get(iso3) ?? []).find((o) => o.minRes <= res && res <= o.maxRes && !notServed.has(o.url));
+    const usable = needed.filter((p) => holder(p.iso3));
     if (!usable.length) return out;
     // Only a guess at what is cheapest, so storage failing must not stop the count: fileFor
     // goes on to download what it cannot read.
@@ -343,7 +346,7 @@ const TallyStatic = (() => {
     );
     const owed = (p) => (have.has(p.url) || tables.has(`${p.url}|${res}`) ? 0 : p.bytes);
     for (const iso3 of new Set(usable.map((p) => p.iso3))) {
-      const o = countryOverviews.get(iso3);
+      const o = holder(iso3);
       const own = usable.filter((p) => p.iso3 === iso3);
       if (owed(o) < own.reduce((a, p) => a + owed(p), 0)) for (const p of own) out.set(p.url, o);
     }
@@ -356,9 +359,11 @@ const TallyStatic = (() => {
   // back on the parts: with no connection, some of them may be saved here. One the host says
   // is gone may just have been renamed, so that goes to withFreshCatalog like any gone pack;
   // it comes back here, in notServed, if the catalog still lists it.
-  async function gather(needed, res, onProgress) {
+  // With `use(table, part)`, each table is handed over as it comes and then let go, so a
+  // count that needs more of them than MEMORY_BUDGET never holds them all; `got` says `true`.
+  async function gather(needed, res, onProgress, use = null) {
     const standing = await standIns(needed, res);
-    const read = await readTables([...new Set(needed.map((p) => standing.get(p.url) ?? p))], res, onProgress);
+    const read = await readTables([...new Set(needed.map((p) => standing.get(p.url) ?? p))], res, onProgress, use);
     const stoodIn = new Set(standing.values());
     for (const f of read.failed) if (stoodIn.has(f.part) && isGone(f.error)) notServed.add(f.part.url);
     let failed = read.failed.filter((f) => !stoodIn.has(f.part));
@@ -366,7 +371,7 @@ const TallyStatic = (() => {
     const instead = needed.filter((p) => lost.has(standing.get(p.url)));
     let parts = new Map();
     if (instead.length && !read.failed.some((f) => isGone(f.error))) {
-      const again = await readTables(instead, res, onProgress);
+      const again = await readTables(instead, res, onProgress, use);
       parts = again.got;
       failed = [...failed, ...again.failed];
     }
@@ -382,7 +387,7 @@ const TallyStatic = (() => {
     return { got, failed };
   }
 
-  async function readTables(needed, res, onProgress) {
+  async function readTables(needed, res, onProgress, use) {
     const fetching = new Map(); // url -> bytes received so far
     const report = () => {
       const going = needed.filter((p) => fetching.has(p.url));
@@ -398,7 +403,7 @@ const TallyStatic = (() => {
         tableFor(p, res, (n) => {
           fetching.set(p.url, n);
           report();
-        }),
+        }).then((t) => (use ? (use(t, p), true) : t)),
       ),
     );
     const got = new Map();
@@ -463,17 +468,16 @@ const TallyStatic = (() => {
           byRoot.get(root).push(part);
         }
       }
-      if (country.overview) {
-        const o = {
-          ...country.overview,
-          iso3: country.iso3,
-          name: country.name,
-          maxRes: country.overview.max_resolution,
-          source: country.source,
-        };
-        overviews.set(o.url, o);
-        countryOverviews.set(o.iso3, o);
-      }
+      const own = [country.overview, country.edge_overview].filter(Boolean).map((o) => ({
+        ...o,
+        iso3: country.iso3,
+        name: country.name,
+        minRes: o.min_resolution ?? catalog.min_resolution,
+        maxRes: o.max_resolution,
+        source: country.source,
+      }));
+      for (const o of own) overviews.set(o.url, o);
+      if (own.length) countryOverviews.set(country.iso3, own);
     }
     for (const c of catalog.continents ?? [])
       for (const p of c.parts)
@@ -498,7 +502,7 @@ const TallyStatic = (() => {
     const fresh = await readCatalog(dataUrl());
     const names = (c) =>
       [...c.countries, ...(c.continents ?? [])]
-        .flatMap((x) => [...x.parts, ...(x.overview ? [x.overview] : [])].map((p) => p.url))
+        .flatMap((x) => [...x.parts, x.overview, x.edge_overview].filter(Boolean).map((p) => p.url))
         .join(" ");
     const changed = fresh.m.built !== manifest.built || names(fresh.c) !== names(catalog);
     if (changed) {
@@ -559,8 +563,246 @@ const TallyStatic = (() => {
     return 0;
   }
 
-  // h3.geo_to_cells: cells whose centers fall inside, unioned over a MultiPolygon.
+  // People of `hex` (level r) in a level-F table: its descendants there are one run of rows,
+  // from the index with every digit below r at 0 to the one with them all at 7.
+  const DIGITS = Array.from({ length: 10 }, (_, r) =>
+    Array.from({ length: 10 }, (_, F) => {
+      let m = 0n;
+      for (let d = r + 1; d <= F; d++) m |= 7n << BigInt((15 - d) * 3);
+      return [Number(m >> 32n), Number(m & 0xffffffffn)];
+    }),
+  );
+  function peopleUnder(t, hex, r, F) {
+    if (r === F) return lookup(t, hex);
+    const [mh, ml] = DIGITS[r][F];
+    const hi = ((parseInt(hex.slice(0, -8), 16) & ~0x00f00000) | (F << 20)) >>> 0;
+    const lo = parseInt(hex.slice(-8), 16);
+    const hi0 = (hi & ~mh) >>> 0;
+    const lo0 = (lo & ~ml) >>> 0;
+    let a = 0;
+    let b = t.hi.length;
+    while (a < b) {
+      const m = (a + b) >>> 1;
+      if (t.hi[m] < hi0 || (t.hi[m] === hi0 && t.lo[m] < lo0)) a = m + 1;
+      else b = m;
+    }
+    let sum = 0;
+    for (; a < t.hi.length && (t.hi[a] < hi || (t.hi[a] === hi && t.lo[a] <= lo)); a++) sum += t.pop[a];
+    return sum;
+  }
+
+  // ---- a shape's cells and its edge (ingest/edges.py, F-52) -----------------------------
+
+  // Largest center-to-child-center distance at each level, radians (radii.js), +2%.
+  const STEP = [0.14338, 0.054513, 0.020622, 0.0077951, 0.0029464, 0.0011137, 0.00042091, 0.00015909, 0.000060129].map((d) => d * 1.02);
+  const DEG = 180 / Math.PI;
+  // Every center of a level-F descendant lies within reach(r, F) of a level-r cell's center.
+  const REACH = Array.from({ length: 10 }, (_, F) => {
+    const out = new Array(10).fill(0);
+    for (let r = F - 1; r >= 0; r--) out[r] = out[r + 1] + STEP[r];
+    return out;
+  });
+
+  // The shape as flat arrays: one entry per side, the ring it is of, and each ring's part and role.
+  function compile(geometry) {
+    const polys = geometry.type === "Polygon" ? [geometry.coordinates] : geometry.coordinates;
+    let n = 0;
+    for (const p of polys) for (const r of p) n += r.length;
+    const s = { x1: new Float64Array(n), y1: new Float64Array(n), x2: new Float64Array(n), y2: new Float64Array(n),
+      ring: new Int32Array(n), n: 0, rings: [] };
+    polys.forEach((rings, part) =>
+      rings.forEach((ring, k) => {
+        const id = s.rings.length;
+        const m = { part, hole: k > 0, from: s.n, to: 0, w: Infinity, e: -Infinity, s: Infinity, n: -Infinity };
+        s.rings.push(m);
+        // Continuous longitudes: a step of more than 180 is the 180th meridian crossed.
+        let x = ring[0][0];
+        let y = ring[0][1];
+        const add = (p) => {
+          let nx = p[0];
+          while (nx - x > 180) nx -= 360;
+          while (nx - x < -180) nx += 360;
+          if (nx !== x || p[1] !== y) {
+            const i = s.n++;
+            s.x1[i] = x; s.y1[i] = y; s.x2[i] = nx; s.y2[i] = p[1]; s.ring[i] = id;
+          }
+          x = nx; y = p[1];
+          m.w = Math.min(m.w, x); m.e = Math.max(m.e, x); m.s = Math.min(m.s, y); m.n = Math.max(m.n, y);
+        };
+        for (const p of ring) add(p);
+        add(ring[0]);
+        m.to = s.n;
+      }),
+    );
+    return s;
+  }
+
+  // Rings (ids) that hold the point, by ray casting over every side: only for the level-0 cells.
+  function ringsAround(s, x, y) {
+    const out = [];
+    s.rings.forEach((m, id) => {
+      if (y < m.s || y > m.n) return;
+      for (const k of [-720, -360, 0, 360, 720]) {
+        const px = x + k;
+        if (px < m.w || px > m.e) continue;
+        let odd = false;
+        for (let i = m.from; i < m.to; i++)
+          if (s.y1[i] > y !== s.y2[i] > y && px < s.x1[i] + ((y - s.y1[i]) / (s.y2[i] - s.y1[i])) * (s.x2[i] - s.x1[i])) odd = !odd;
+        if (odd) { out.push(id); return; }
+      }
+    });
+    return out;
+  }
+
+  // Inside the shape: in some part's outer ring and in none of its holes.
+  function isIn(s, ids) {
+    for (const a of ids)
+      if (!s.rings[a].hole && !ids.some((b) => s.rings[b].hole && s.rings[b].part === s.rings[a].part)) return true;
+    return false;
+  }
+
+  // Half the box round a cap of `reach` radians at latitude `lat`, in degrees of longitude.
+  function halfWidth(lat, reach) {
+    const q = Math.sin(reach) / Math.cos(lat / DEG);
+    return Math.abs(lat) + reach * DEG >= 90 || q >= 1 ? 180 : Math.asin(q) * DEG;
+  }
+
+  // The sides that meet the box (cx ± hx, cy ± hy), out of `list`.
+  function sidesNear(s, list, count, cx, cy, hx, hy) {
+    if (hx >= 60) return list; // near a pole, or a huge cell: keep them all
+    const out = new Int32Array(count);
+    const { x1, y1, x2, y2 } = s;
+    let n = 0;
+    for (let j = 0; j < count; j++) {
+      const i = list[j];
+      const ay = y1[i] - cy, by = y2[i] - cy;
+      if ((ay > hy && by > hy) || (ay < -hy && by < -hy)) continue;
+      const mid = (x1[i] + x2[i]) / 2 - cx;
+      const k = mid > 180 || mid < -180 ? Math.round(mid / 360) * 360 : 0;
+      const ax = x1[i] - cx - k, bx = x2[i] - cx - k;
+      if ((ax > hx && bx > hx) || (ax < -hx && bx < -hx)) continue;
+      const dx = bx - ax, dy = by - ay;
+      if (Math.abs(ax * dy - ay * dx) > Math.abs(dy) * hx + Math.abs(dx) * hy) continue;
+      out[n++] = i;
+    }
+    return out.slice(0, n);
+  }
+
+  // The rings round (x, y), from the rings round (px, py): each side crossed on the way flips its ring.
+  function flip(s, ids, list, px, py, x, y, wide) {
+    const dx = x - px, dy = y - py;
+    const top = Math.max(y, py), low = Math.min(y, py);
+    const { x1, y1, x2, y2 } = s;
+    let flips = null;
+    for (let j = 0; j < list.length; j++) {
+      const i = list[j];
+      if ((y1[i] > top && y2[i] > top) || (y1[i] < low && y2[i] < low)) continue; // most sides, cheaply
+      const mid = (s.x1[i] + s.x2[i]) / 2 - px;
+      const base = mid > 180 || mid < -180 ? Math.round(mid / 360) * 360 : 0;
+      for (let t = wide ? -1 : 0; t <= (wide ? 1 : 0); t++) {
+        const ax = s.x1[i] - px - base + t * 360, ay = s.y1[i] - py;
+        const bx = s.x2[i] - px - base + t * 360, by = s.y2[i] - py;
+        if (dx * ay - dy * ax >= 0 === dx * by - dy * bx >= 0) continue; // both ends on one side of the path
+        const ex = bx - ax, ey = by - ay;
+        if (ey * ax - ex * ay >= 0 === ex * (dy - ay) - ey * (dx - ax) >= 0) continue; // the path stops short of it
+        (flips ??= new Map()).set(s.ring[i], !flips.get(s.ring[i]));
+      }
+    }
+    if (!flips) return ids;
+    const out = ids.filter((id) => !flips.get(id));
+    for (const [id, odd] of flips) if (odd && !ids.includes(id)) out.push(id);
+    return out;
+  }
+
+  // Walk the cells down from level 0 to F, the same walk as ingest/edges.py. full(hex, res): every
+  // level-F center under this cell is inside, and it is as coarse as it can be. edge(hex, res, go)
+  // is asked before a cell the edge may cross is split: returning false leaves it for later, when
+  // go() splits it.
+  function walk(s, F, full, edge = () => true) {
+    const down = (hex, res, x, y, ids, list, hx) => {
+      if (res === F || !list.length) {
+        if (isIn(s, ids)) full(hex, res);
+        return;
+      }
+      const go = () => {
+        for (const kid of h3.cellToChildren(hex, res + 1)) {
+          let [ky, kx] = h3.cellToLatLng(kid);
+          if (kx - x > 180) kx -= 360;
+          else if (kx - x < -180) kx += 360;
+          const inner = flip(s, ids, list, x, y, kx, ky, hx >= 60);
+          const reach = REACH[F][res + 1];
+          const w = halfWidth(ky, reach);
+          const near = res + 1 === F ? list : sidesNear(s, list, list.length, kx, ky, w, reach * DEG * 1.0001);
+          down(kid, res + 1, kx, ky, inner, near, w);
+        }
+      };
+      if (edge(hex, res, go)) go();
+    };
+    const all = new Int32Array(s.n).map((_, i) => i);
+    for (const hex of h3.getRes0Cells()) {
+      const [y, x] = h3.cellToLatLng(hex);
+      const reach = REACH[F][0];
+      const w = halfWidth(y, reach);
+      down(hex, 0, x, y, ringsAround(s, x, y), sidesNear(s, all, s.n, x, y, w, reach * DEG * 1.0001), w);
+    }
+  }
+
+  // A ring that goes round a pole has no inside on a flat map; H3 fills some of those.
+  function goesRoundAPole(geometry) {
+    const polys = geometry.type === "Polygon" ? [geometry.coordinates] : geometry.coordinates;
+    return polys.some((rings) =>
+      rings.some((ring) => {
+        let turned = 0;
+        ring.forEach((p, i) => (turned += ((((ring[(i + 1) % ring.length][0] - p[0] + 540) % 360) + 360) % 360) - 180));
+        return Math.abs(turned) > 180;
+      }),
+    );
+  }
+
+  // The cells whose centers fall inside, each once: what h3.geo_to_cells gives, several times
+  // faster for an outline with many corners.
   function cover(geometry, res) {
+    if (goesRoundAPole(geometry)) return polarCover(geometry, res);
+    const out = [];
+    walk(compile(geometry), res, (hex, r) => {
+      if (r === res) out.push(hex);
+      else for (const k of h3.cellToChildren(hex, res)) out.push(k);
+    });
+    return out;
+  }
+
+  // The level-`shown` cells wholly inside, and those the edge may cross, each with a split() that
+  // gives the cells under it, as coarse as can be, that are wholly inside: [[hex, res], ...].
+  function splitEdge(geometry, shown, finest) {
+    const whole = [];
+    const edges = [];
+    let under = null;
+    walk(
+      compile(geometry),
+      finest,
+      (hex, r) => {
+        if (r > shown) under.push([hex, r]);
+        else if (r === shown) whole.push(hex);
+        else for (const k of h3.cellToChildren(hex, shown)) whole.push(k);
+      },
+      (hex, r, go) => {
+        if (r !== shown) return true;
+        edges.push({
+          hex,
+          split() {
+            under = [];
+            go();
+            return under;
+          },
+        });
+        return false;
+      },
+    );
+    return { whole, edges };
+  }
+
+  // H3's own fill, unioned over a MultiPolygon.
+  function polarCover(geometry, res) {
     try {
       if (geometry.type === "Polygon") return h3.polygonToCells(geometry.coordinates, res, true);
       const all = new Set();
@@ -664,32 +906,66 @@ const TallyStatic = (() => {
     // countries this polygon touches: summing res 9 where one side only has res 8 would
     // quietly drop that side.
     let baseRes = Math.max(...[...parts.values()].map((p) => p.maxRes));
-    let resolution = Math.min(autoResolution(geometry, baseRes, area) + detail, baseRes);
+    let normal = autoResolution(geometry, baseRes, area);
+    let resolution = Math.min(normal + detail, baseRes);
     let cells = cellsFor(geometry, resolution);
     let needed = partsFor(cells);
     const ceiling = needed.length ? Math.min(...needed.map((p) => p.maxRes)) : baseRes;
     if (ceiling < baseRes) {
       baseRes = ceiling;
-      resolution = Math.min(autoResolution(geometry, baseRes, area) + detail, baseRes);
+      normal = autoResolution(geometry, baseRes, area);
+      resolution = Math.min(normal + detail, baseRes);
       cells = cellsFor(geometry, resolution);
-      needed = partsFor(cells);
     }
 
+    // Hexagons wholly inside count in full. One the edge crosses counts only the people inside,
+    // read at a finer level (F-52): the same level for Normal and Fine, so both give one total.
+    const finest = Math.min(baseRes, normal >= EDGE_FULL_FROM ? 9 : EDGE_COARSE);
+    let whole = cells;
+    let edges = [];
+    if (finest > resolution && !goesRoundAPole(geometry)) {
+      const s = splitEdge(geometry, resolution, finest);
+      if (s.whole.length || s.edges.length) ({ whole, edges } = s);
+    }
+    needed = partsFor([...whole, ...edges.map((e) => e.hex)]);
     const { got, failed } = await gather(needed, resolution, onProgress);
-
-    const out = [];
-    let total = 0;
-    for (const hex of cells.sort()) {
+    const peopleIn = (hex) => {
       let p = 0;
       for (const part of byRoot.get(rootOf(hex)) ?? []) {
         const t = got.get(part.url);
         if (t) p += lookup(t, hex);
       }
-      if (p > 0) {
-        out.push({ h3: hex, population: p });
-        total += p;
-      }
+      return p;
+    };
+
+    const out = [];
+    for (const hex of whole) {
+      const p = peopleIn(hex);
+      if (p > 0) out.push({ h3: hex, population: p });
     }
+    // Only an edge hexagon with people in it needs its finer levels, which may be a download.
+    edges = edges.filter((e) => peopleIn(e.hex) > 0);
+    if (edges.length) {
+      const byEdgeRoot = new Map();
+      for (const e of edges) {
+        e.under = e.split();
+        e.people = 0;
+        const root = rootOf(e.hex);
+        if (!byEdgeRoot.has(root)) byEdgeRoot.set(root, []);
+        byEdgeRoot.get(root).push(e);
+      }
+      const crossed = edges.filter((e) => e.under.length).map((e) => e.hex);
+      const more = await gather(partsFor(crossed), finest, onProgress, (t, part) => {
+        // An overview has no footprint: it may hold any of them.
+        for (const root of part.footprint ?? byEdgeRoot.keys())
+          for (const e of byEdgeRoot.get(root) ?? [])
+            for (const [hex, r] of e.under) e.people += peopleUnder(t, hex, r, finest);
+      });
+      for (const e of edges) if (e.people > 0) out.push({ h3: e.hex, population: e.people });
+      failed.push(...more.failed);
+    }
+    out.sort((a, b) => (a.h3 < b.h3 ? -1 : 1));
+    const total = out.reduce((a, c) => a + c.population, 0);
     return {
       total,
       // A pack may name two sources ("meta_hrsl, worldpop_100m"): list each one once.
@@ -725,7 +1001,9 @@ const TallyStatic = (() => {
         savedParts: saved.length,
         savedBytes: saved.reduce((a, p) => a + p.bytes, 0),
         // Kept when it was read, not asked for, and not one of the parts above.
-        overviewBytes: have.has(countryOverviews.get(c.iso3)?.url) ? countryOverviews.get(c.iso3).bytes : 0,
+        overviewBytes: (countryOverviews.get(c.iso3) ?? [])
+          .filter((o) => have.has(o.url))
+          .reduce((a, o) => a + o.bytes, 0),
       };
     });
   }

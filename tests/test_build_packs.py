@@ -25,6 +25,7 @@ from build_packs import (
     OVERVIEW_LEVELS,
     build_country,
     build_country_overview,
+    build_edge_overview,
     build_overview,
     coarse_parent,
     country_overview_finest,
@@ -44,6 +45,7 @@ from build_packs import (
 )
 
 from ingest.pyramid import rollup
+from ingest.resolve import EDGE_COARSE
 
 
 def pyramid(points, base=9):
@@ -288,17 +290,42 @@ def test_worldpop_countries_come_from_worldpop_and_are_credited():
     assert names[:2] == ["Meta Data for Good", "WorldPop"]
 
 
-def test_a_place_added_to_a_country_is_clipped_to_its_own_outline_or_the_countrys(monkeypatch):
+def test_a_worldpop_file_is_counted_whole_unless_it_is_shared():
     import build_packs
 
     from ingest import boundaries as gb
     from ingest import overlaps as ov
 
-    monkeypatch.setattr(ov, "fetch_boundary", lambda iso3: Path(f"{iso3}.geojson"))
-    # Norfolk Island is all its own; Palestine's people inside Israel's outline go to Israel
-    # (ingest/overlaps.added_clip_path cuts that outline as Israel's clip is cut).
-    assert ov.added_clip_path("AUS", "NFK") == Path("NFK.geojson")
+    # WorldPop's files are one country each, so no clip (F-48); Meta's cover a bounding box.
+    assert ov.counted_whole("IND") and ov.counted_whole("isr") and not ov.counted_whole("FSM")
+    assert build_packs.clip_outline("IND") is None
+    # So are Norfolk Island, Christmas Island and Cocos, in Australia's pack.
+    assert set(build_packs.ADDED_TO["AUS"]) == {"CCK", "CXR", "NFK"}
+    assert {ov.added_clip_path("AUS", c) for c in build_packs.ADDED_TO["AUS"]} == {None}
+    # Palestine's file is shared: its people inside Israel's outline go to Israel, the rest
+    # to its own pack (ingest/overlaps.added_clip_path cuts the one as the other).
     assert gb.CLIP_LEAVES_OUT["PSE"] == "ISR" and "PSE" in build_packs.ADDED_TO["ISR"]
+    assert not ov.counted_whole("PSE")
+
+
+def test_a_country_counted_whole_keeps_people_outside_its_outline(monkeypatch):
+    """F-48: an island the outline lacks (India's Sagar Island) was left out of the pack."""
+    import build_packs
+
+    from ingest import pipeline
+
+    asked = {}
+
+    def run(code, source, paths, base, *, clip, boundary, console):
+        asked[code] = (clip, boundary)
+        cells = np.array([h3.str_to_int(h3.latlng_to_cell(21.7, 88.1, 9))], dtype=np.uint64)
+        return pipeline.IngestResult(code, source, base, cells, np.array([5.0]), {}, [])
+
+    monkeypatch.setattr(pipeline, "run_country", run)
+    monkeypatch.setattr(build_packs, "raster_paths", lambda *_: [Path("x_2020.tif")])
+    monkeypatch.setattr(build_packs, "country_outline", lambda iso3: [])
+    levels, _, _ = build_packs.country_levels("IND", "worldpop_100m")
+    assert asked == {"IND": (False, None)} and levels[9][1].sum() == 5
 
 
 def test_a_place_added_to_a_country_is_credited_in_its_pack_and_catalog(tmp_path):
@@ -413,6 +440,28 @@ def test_country_overview_holds_what_its_parts_hold(tmp_path):
     assert "footprint" not in overview, "it is no part: it stands in for parts, whole"
     assert overview["sha256"] == hashlib.sha256(packed).hexdigest()
     assert build_country_overview(entry, tmp_path)[0] == packed, "the same file each build"
+
+
+def test_the_edge_overview_is_res_7_alone(tmp_path):
+    """The edge of a huge shape is read from it (F-52), so it must hold what the parts hold."""
+    entry, levels = _big_country(tmp_path)
+    assert build_edge_overview(entry, tmp_path) is None, "too small for an overview at all"
+    entry["bytes"] = COUNTRY_OVERVIEW_MIN_BYTES
+    if country_overview_finest(entry) >= EDGE_COARSE:
+        assert build_edge_overview(entry, tmp_path) is None, "its overview has the level"
+        # With more cells, Normal stops at res 4 and the overview at res 6.
+        entry["cells_by_resolution"] = {
+            r: n if int(r) < 5 else 4001 for r, n in entry["cells_by_resolution"].items()
+        }
+    packed, edge = build_edge_overview(entry, tmp_path)
+    raw = gzip.decompress(packed)
+    header, start = unpack(raw)
+    held = decode(raw[start:], header["sections"])
+    assert list(held) == [EDGE_COARSE]
+    assert edge["min_resolution"] == edge["max_resolution"] == EDGE_COARSE
+    assert np.array_equal(held[EDGE_COARSE][0], levels[EDGE_COARSE][0])
+    assert np.array_equal(held[EDGE_COARSE][1], levels[EDGE_COARSE][1].astype("<f4"))
+    assert "footprint" not in edge
 
 
 def _levels_entry(counts, megabytes=5, max_res=9):

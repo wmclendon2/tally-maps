@@ -20,14 +20,15 @@ choose. Everything below is plain commands; no account, API key or AI tool is ne
 ## How it works
 
 All the expensive work happens once, when the data is prepared. Each country's population
-raster is clipped to its border, binned into [H3][h3] hexagons at about 0.1 km², and rolled
+raster is binned into [H3][h3] hexagons at about 0.1 km², and rolled
 up into coarser levels. The result is a set of small per-country **packs**. To answer a
 question, the browser covers your shape with hexagons at a resolution that suits its size,
 downloads only the parts of the packs it needs, and adds up the hexagons. A city block and
 a continent both come back in a few thousand hexagons.
 
-Hexagons are counted when their **center** is inside the shape, so shapes placed next to
-each other never count anyone twice and never leave a gap.
+A hexagon inside the shape counts in full. One on the edge is split into smaller ones, and
+those whose **center** is inside count, so shapes placed next to each other don't count anyone
+twice or leave a gap.
 
 The details and the design decisions are in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
@@ -135,8 +136,8 @@ None of these are tracked by git.
   click one for its heatmap, and **Save all** for a CSV or GeoJSON of the list with your files'
   own columns. A count saved as GeoJSON opens here again, a circle still a circle. Files stay
   on your device.
-- **Normal / Fine:** Normal answers with a few thousand hexagons; Fine uses hexagons one
-  level smaller, which follow the shape's edge more closely.
+- **Normal / Fine:** Normal draws a few thousand hexagons; Fine draws them one level smaller.
+  For a drawn shape the total is the same.
 - Point at (or tap) a hexagon for its own estimate. The hexagon **?** button opens About
   Tally: the data and its limits, units, and the countries saved for offline use.
 

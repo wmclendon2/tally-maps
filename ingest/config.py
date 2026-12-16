@@ -32,9 +32,8 @@ class Source:
 # Base resolution is per source: res 9 cells (~0.1 km2) hold several source pixels.
 SOURCES: dict[str, Source] = {
     "meta_hrsl": Source("meta_hrsl", 9, "meta/{iso3}/*_general_*.zip"),
-    # Packs only (ingest/worldpop_hub.py), for places Meta has no data for. Res 9 cells
-    # (~0.1 km2) hold ~10 of its 100 m pixels, and match Meta's packs, so a polygon over
-    # both is summed at one resolution.
+    # ingest/worldpop_hub.py. Res 9 cells (~0.1 km2) hold ~10 of its 100 m pixels, and
+    # match Meta's packs, so a polygon over both is summed at one resolution.
     "worldpop_100m": Source("worldpop_100m", 9, "worldpop_100m/{iso3}/*_100m_*.tif"),
 }
 
@@ -44,10 +43,9 @@ SOURCES: dict[str, Source] = {
 # WorldPop was closer to the census in most places it could be tested, and Meta's files had
 # defects WorldPop does not (provinces misplaced in 13 countries, Alaska's towns empty, low
 # totals for Greece and the USA). WorldPop's files are cut at LSIB, the US State
-# Department's line, so each holds only its own country's people: every clip is grown
-# (boundaries.CLIP_GROW_DEG, or a grown Natural Earth outline), which takes in the coastal
-# cities and islands a plain outline cut off, and two WorldPop countries never cut each
-# other (ingest/overlaps.py). Meta's "Jersey" file has no data over Jersey, and Meta has no
+# Department's line, so each holds only its own country's people, and no pixel has people in
+# two of them: each is counted whole, with no clip (overlaps.counted_whole, F-48), which
+# keeps the islands and coastal towns an outline leaves out. Meta's "Jersey" file has no data over Jersey, and Meta has no
 # file at all for 37 of these places (China, Russia, Pakistan, Canada, ...).
 WORLDPOP_COUNTRIES = frozenset(
     (

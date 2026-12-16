@@ -30,7 +30,6 @@ from pathlib import Path
 from typing import Annotated
 
 import h3
-import numpy as np
 import typer
 from browser_parity import chrome, serve
 from packstore import PackStore
@@ -288,11 +287,7 @@ def circle(lng, lat, km):
 def reference(store: PackStore, geometry: dict, detail: int = 0) -> int:
     base = max(e["max_resolution"] for e in store.entries.values())
     r = resolve(geometry, base, detail=detail)
-    ids = np.array([int(c, 16) for c in r.cells], dtype=np.uint64)
-    pops = np.zeros(ids.size)
-    for p in store.by_country(ids, r.resolution, store.countries_for(ids)).values():
-        pops += p
-    return round(float(pops.sum()))
+    return round(sum(store.count_shape(r).values()))
 
 
 class Check:
@@ -1549,15 +1544,11 @@ def run(url: str, paths: dict[str, Path], store: PackStore, check: Check) -> Non
             len(rows) == 500 and seconds < TALLY_500_SECONDS,
             seconds,
         )
-        # At one level, shapes that adjoin count every hexagon exactly once. (Against the box
-        # counted whole on its own, res 5, the sum is 2.3% lower, and nearer the truth: res 8
-        # and res 9 agree to 0.011%.)
-        cells = h3.geo_to_cells(poly(box(9.5, 3.0, 14.5, 9.25)), 8)
-        ids = np.array([int(c, 16) for c in cells], dtype=np.uint64)
-        whole = round(
-            sum(x.sum() for x in store.by_country(ids, 8, store.countries_for(ids)).values())
-        )
-        check(f"they sum to {total:,}, exactly the whole box at their level", total == whole, whole)
+        # Shapes that adjoin count everyone exactly once: each one's edge is counted at res 9
+        # (F-52), so the rows add up to the whole box at full detail, on this many edges.
+        cells = h3.geo_to_cells(poly(box(9.5, 3.0, 14.5, 9.25)), 9)
+        whole = round(float(store.people(cells, 9).sum()))
+        check(f"they sum to {total:,}, exactly the whole box at full detail", total == whole, whole)
         session = context.new_cdp_session(page)
         session.send("HeapProfiler.collectGarbage")
         session.send("Performance.enable")

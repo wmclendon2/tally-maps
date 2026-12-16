@@ -99,6 +99,8 @@ def expected(packs: Path, entry: dict) -> tuple[dict, list[str]]:
     want = {"resolution": res, "populated_cells": counts.get(res, 0), "total": sums.get(res, 0.0)}
     if overview := entry.get("overview"):
         problems += overview_problems(packs, entry, overview)
+        if edge := entry.get("edge_overview"):
+            problems += overview_problems(packs, entry, edge)
         fine = country_resolution(entry, 1)
         want["fine"] = {
             "resolution": fine,
@@ -114,7 +116,9 @@ def overview_problems(packs: Path, entry: dict, overview: dict) -> list[str]:
     header, start = unpack(raw)
     held = decode(raw[start:], header["sections"])
     wanted = tuple(
-        r for r in map(int, entry["cells_by_resolution"]) if r <= overview["max_resolution"]
+        r
+        for r in map(int, entry["cells_by_resolution"])
+        if overview.get("min_resolution", 0) <= r <= overview["max_resolution"]
     )
     parts = merge([part_levels(packs / p["url"], wanted) for p in entry["parts"]])
     if sorted(held) != sorted(parts):

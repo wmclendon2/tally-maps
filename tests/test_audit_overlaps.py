@@ -132,7 +132,7 @@ def test_an_uncut_pair_counts_only_where_both_rasters_put_people(tmp_path):
 def test_a_place_added_to_a_pack_is_audited_as_its_own_outline():
     assert ao.added_places(["ISR", "CMR", "AUS"]) == {
         "PSE@ISR": ("ISR", "PSE"),
-        "NFK@AUS": ("AUS", "NFK"),
+        **{f"{c}@AUS": ("AUS", c) for c in ("CCK", "CXR", "NFK")},
     }
 
 
@@ -154,3 +154,55 @@ def test_two_rasters_on_one_grid_give_one_pixel_the_same_key():
 def test_near_finds_countries_whose_boxes_meet(bbox, expected):
     boxes = {"AAA": [0, 0, 1, 1], "BBB": [2, 2, 3, 3]}
     assert ao.near(bbox, boxes) == expected
+
+
+def _worldpop(tmp_path, name, west, people, size=1024):
+    """A tiled file on the 3 arc-second grid, as WorldPop's: {(row, col): people}."""
+    arr = np.full((size, size), -99999.0, dtype="float32")
+    for (r, c), n in people.items():
+        arr[r, c] = n
+    path = tmp_path / f"{name}.tif"
+    step = 1 / 1200
+    with rasterio.open(
+        path,
+        "w",
+        driver="GTiff",
+        height=size,
+        width=size,
+        count=1,
+        dtype="float32",
+        crs="EPSG:4326",
+        transform=from_origin(west, 5.0, step, step),
+        nodata=-99999.0,
+        tiled=True,
+        blockxsize=512,
+        blockysize=512,
+        compress="lzw",
+    ) as ds:
+        ds.write(arr, 1)
+    return str(path)
+
+
+def test_filled_blocks_leave_out_only_empty_ones(tmp_path):
+    path = _worldpop(tmp_path, "a", 10.0, {(600, 3): 2.0, (601, 3): 1.0})
+    with rasterio.open(path) as ds:
+        assert [(w.row_off, w.col_off) for w in ao.filled_blocks(ds)] == [(512, 0)]
+
+
+def test_files_that_fill_the_same_pixel_are_found(tmp_path):
+    # b's grid starts 12 pixels (0.01 degrees) east of a's: its column 0 is a's 12.
+    files = {
+        "AAA": _worldpop(tmp_path, "a", 10.0, {(7, 12): 5.0, (7, 13): 4.0, (900, 900): 9.0}),
+        "BBB": _worldpop(tmp_path, "b", 10.01, {(7, 0): 3.0, (8, 1): 6.0}),
+        "CCC": _worldpop(tmp_path, "c", 10.01, {(9, 9): 6.0}),
+    }
+    shared, squares = ao.shared_pixels(files, workers=1)
+    assert shared == {("AAA", "BBB"): 3.0} and squares == 1
+    assert ao.shared_pixels(files, workers=1, only={"CCC"})[0] == {}
+
+
+def test_a_whole_file_is_checked_against_other_countries_clips(tmp_path):
+    files = {"AAA": _worldpop(tmp_path, "a", 10.0, {(0, 0): 5.0, (900, 900): 9.0})}
+    corner = box(9.9, 4.9, 10.1, 5.1)
+    assert ao.people_in_clips(files, {"MMM": corner}) == {("MMM", "AAA"): 5.0}
+    assert ao.people_in_clips(files, {"AAA": corner, "MMM": box(50, 0, 51, 1)}) == {}

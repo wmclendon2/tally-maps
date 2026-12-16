@@ -88,6 +88,10 @@ def rename_packs(site: Path, iso3: str) -> None:
         new = f"{iso3}.f31renamed-overview.tlyp.gz"
         (site / "packs" / overview["url"]).rename(site / "packs" / new)
         overview["url"] = new
+    if edge := entry.get("edge_overview"):
+        new = f"{iso3}.f31renamed-edge.tlyp.gz"
+        (site / "packs" / edge["url"]).rename(site / "packs" / new)
+        edge["url"] = new
     path.write_text(json.dumps(catalog, separators=(",", ":")))
 
 
@@ -191,7 +195,10 @@ def run(site: Path, url: str, countries: list[dict]) -> list[str]:
         )
         check(notice.is_visible(), "3. ... and the notice")
 
-        for file in [*lost["parts"], *([lost["overview"]] if "overview" in lost else [])]:
+        for file in [
+            *lost["parts"],
+            *(lost[k] for k in ("overview", "edge_overview") if k in lost),
+        ]:
             (site / "packs" / file["url"]).unlink()
         got = page.evaluate(
             """async (iso3) => {

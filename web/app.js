@@ -1787,7 +1787,7 @@ function render(res) {
   $("cell-area").textContent =
     `${showArea(res.approx_area_km2)} ${U().area} ` +
     (res.country ? "(country outline)" : "(hex cover)");
-  $("cells").textContent = `${fmtInt(res.populated_cells)} populated of ${fmtInt(res.cell_count)}`;
+  $("cells").textContent = `${fmtInt(res.populated_cells)} populated (${fmtInt(res.cell_count)} centers inside)`;
   $("elapsed").textContent = `${res.elapsed_ms} ms`;
   $("debug").hidden = !DEBUG;
 

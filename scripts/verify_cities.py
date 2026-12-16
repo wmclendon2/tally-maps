@@ -62,6 +62,13 @@ every time, with 3 it needs ~20 km, and below --min-cities it is not tested at a
 At the default --min-pop only about a dozen countries qualify; --min-pop 0 roughly
 doubles that, at 202 cities instead of 100.
 
+None of that notices a city with nobody in it: an offset needs people to measure, and the
+places over --min-pop are few. So a last check (F-49) takes every place of 1,000 or more,
+whatever --min-pop says, and asks for people within NEAR_KM of its point in proportion to
+its size (`presence`). Meta's USA file had no one in Fairbanks, Bethel, Kodiak or Nome, and
+everything above passed. A place that fails for a reason already looked into is in
+EXPLAINED, printed but not failed on; any other fails the run.
+
 --offline lists the reference places and their boxes from the checked-in reference alone,
 with no packs.
 """
@@ -98,6 +105,31 @@ EARTH_R_KM = 6371.0088
 ALIASES = NATURAL_EARTH_CODE
 # Research stations on a continent with no population raster.
 SKIP_ISO3 = {"ATA"}
+
+# The empty-city check. All three numbers come from the 1,189 places of 1,000 or more with a
+# pack, measured 2026-12-15 (docs/VERIFICATION.md, "Empty cities").
+NEAR_KM = 10.0
+# pop_max is a whole metropolitan area, and only so many of them live within 10 km of its
+# middle: 95% of the cities over a million have at least 479,000 there, so ask no city for
+# more than a share of this. Without it Dallas (0.11) looks emptier than Safi (0.17).
+NEAR_CAP = 500_000
+# A healthy place has a median 1.1 times its figure within 10 km. Today's packs have a gap
+# between 0.20 and 0.27: every place under it is in EXPLAINED.
+MIN_PRESENCE = 0.25
+# Below this, Natural Earth's figures are too rough to ask for a share of.
+PRESENCE_MIN_POP = 1_000
+
+_POINT = "Natural Earth's point is {} of the town, where the people are"
+EXPLAINED = {
+    ("Fort-de-France", "FRA"): "Martinique has no pack (F-48)",
+    ("Igloolik", "CAN"): _POINT.format("13 km south"),
+    ("Santa Cruz", "ECU"): _POINT.format("23 km north") + " (Puerto Ayora, Galápagos)",
+    ("Alta Floresta", "BRA"): _POINT.format("18 km east"),
+    ("Cottica", "SUR"): "WorldPop and Meta both find only a few thousand here",
+    ("Melekeok", "PLW"): "Palau's people are mostly in Koror, 20 km southwest",
+    ("Laayoune", "MAR"): "WorldPop spreads the city's people over the land around it",
+    ("Safi", "MAR"): "WorldPop spreads the city's people over the land around it",
+}
 
 
 @dataclass(frozen=True)
@@ -204,6 +236,45 @@ def pack_cells(store, geom, resolution: int) -> list[dict[str, Any]]:
         for c, p in zip(ids.tolist(), total.tolist(), strict=True)
         if p > 0
     ]
+
+
+def people_near(city: City, cells: list[dict[str, Any]], near_km: float = NEAR_KM) -> float:
+    """People in the cells whose centers are within near_km of the city's point."""
+    near = 0.0
+    for c in cells:
+        lat, lng = h3.cell_to_latlng(c["h3"])
+        if math.hypot(*offset_km(city.lat, city.lng, lat, lng)) <= near_km:
+            near += float(c["population"])
+    return near
+
+
+def presence(city: City, near: float) -> float:
+    """People near the city over the people to expect there: ~1 for a healthy place, 0 for
+    an empty one."""
+    return near / min(city.pop_max, NEAR_CAP)
+
+
+def report_presence(shares: list[tuple[City, float]]) -> bool:
+    """Print every place with too few people near it; False if any is not in EXPLAINED."""
+    low = sorted(((c, n) for c, n in shares if presence(c, n) < MIN_PRESENCE), key=lambda x: x[1])
+    new = [(c, n) for c, n in low if (c.name, c.iso3) not in EXPLAINED]
+    if low:
+        t = Table(title=f"too few people within {NEAR_KM:g} km")
+        for col in ("city", "ISO3", "NE pop_max", "people near", "share", "why"):
+            t.add_column(col, justify="left" if col in ("city", "ISO3", "why") else "right")
+        for c, n in low:
+            why = EXPLAINED.get((c.name, c.iso3), "[red]not explained: an empty city?[/red]")
+            t.add_row(c.name, c.iso3, f"{c.pop_max:,}", f"{n:,.0f}", f"{presence(c, n):.2f}", why)
+        console.print(t)
+    healthy = {(c.name, c.iso3) for c, n in shares if presence(c, n) >= MIN_PRESENCE}
+    if stale := sorted(healthy & set(EXPLAINED)):
+        console.print(f"[yellow]has its people now, so drop it from EXPLAINED: {stale}[/yellow]")
+    console.print(
+        f"people near each city: {len(shares):,} places of {PRESENCE_MIN_POP:,} or more, "
+        f"{len(low) - len(new)} low and explained, "
+        + (f"[red]{len(new)} empty or nearly so[/red]" if new else "[green]no other[/green]")
+    )
+    return not new
 
 
 @dataclass
@@ -596,6 +667,17 @@ def main(
     stats = country_stats(results, min_cities=min_cities)
     family_p = permutation_test(results, stats, permutations=permutations, seed=seed)
     ok &= report_countries(stats, family_p, min_p=min_p, min_cities=min_cities, show=show)
+
+    shares = []
+    for c in load_cities(countries=built, min_pop=PRESENCE_MIN_POP):
+        cells = pack_cells(store, city_box(c.lat, c.lng, NEAR_KM + 1), resolution)
+        shares.append((c, people_near(c, cells)))
+    ok &= report_presence(shares)
+    if wanted is None and source is None:
+        unpacked = [c for c in load_cities(min_pop=PRESENCE_MIN_POP) if c.iso3 not in built]
+        if unpacked:
+            names = ", ".join(f"{c.name} ({c.iso3})" for c in unpacked)
+            console.print(f"[yellow]not checked, their country has no pack: {names}[/yellow]")
     if not ok:
         raise typer.Exit(code=1)
     console.print("[green]people are where they should be[/green]")

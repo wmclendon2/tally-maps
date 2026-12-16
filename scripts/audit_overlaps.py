@@ -6,8 +6,15 @@
     uv run python scripts/audit_overlaps.py --country IND      # only pairs with India
     uv run python scripts/audit_overlaps.py --candidate PAK    # a country not built yet
 
-A pack is its country's raster clipped to an outline, keeping each pixel whose center is
-inside (ingest/raster.py). Where two outlines overlap, a pixel there is inside both: a
+Nearly every pack is its country's WorldPop file counted whole, with no clip
+(ingest/overlaps.counted_whole, F-48): WorldPop cuts each file to one country. So the first
+check is of the files themselves: every pixel with people, in every file the packs count, and
+how many of those pixels are in two files. It also reads every one of those files inside the
+clips of the countries built from Meta's maps. Both must find no one.
+
+The rest is for packs that are clipped, and for candidates. Such a pack is its country's
+raster clipped to an outline, keeping each pixel whose center is inside (ingest/raster.py).
+Where two outlines overlap, a pixel there is inside both: a
 claimed territory (India's outline takes in Pakistan-administered Kashmir) or a sliver
 where two outlines disagree by a few meters. If both rasters hold people at that spot,
 both packs count them. Meta's files cover each country's bounding box, so a neighbor's
@@ -17,7 +24,7 @@ So for every pair of outlines that overlap, this reads each country's own raster
 the overlap with the build's rule (pixel center inside, the same valid-pixel test) and
 reports the people each holds there. min(a, b) is the double count when both rasters are
 the same map (Meta's countries are cut from one global map); across two sources it is an
-estimate. A pair both clips keep uncut (two WorldPop countries, ingest/overlaps.KEPT_BY_BOTH)
+estimate. Two countries counted whole are left to the first check. A pair both clips keep uncut (two WorldPop countries, ingest/overlaps.KEPT_BY_BOTH)
 holds each side's own people there, so for it the double count is where both rasters put
 people in the same pixel, the smaller of the two summed, when they share a grid (WorldPop's
 files all lie on one 3-arcsecond grid). Across grids (Hong Kong's Meta 30 m against China's
@@ -68,7 +75,7 @@ from build_packs import ADDED_TO, PACK_CACHE, raster_paths, source_for
 
 from ingest.boundaries import area_km2, clip_base, outline_shape
 from ingest.config import DATA_DIR, SOURCES
-from ingest.overlaps import added_clip_path, clip_path, kept_by_both, polygonal
+from ingest.overlaps import added_clip_path, clip_path, counted_whole, kept_by_both, polygonal
 from ingest.pipeline import expand_rasters
 from ingest.raster import _reduce, _valid_pixels, pixels_to_cells
 
@@ -114,7 +121,9 @@ class Filled:
 def grid_of(t) -> tuple:
     """A raster's pixel size and where its pixel edges fall: equal for two rasters whose
     pixels coincide."""
-    return (round(t.a, 15), round(t.e, 15), round(t.c / t.a % 1, 3), round(t.f / t.e % 1, 3))
+    # The last % 1 makes a phase of 0.9999999, from rounding, the 0 it stands for.
+    phases = (round(t.c / t.a % 1, 3) % 1, round(t.f / t.e % 1, 3) % 1)
+    return (round(t.a, 15), round(t.e, 15), *phases)
 
 
 def pixel_keys(lats: np.ndarray, lngs: np.ndarray, t) -> np.ndarray:
@@ -307,6 +316,131 @@ def _span(ds, bounds: tuple[float, float, float, float]) -> tuple[int, int, int,
     return (col0, col1, row0, row1) if col0 < col1 and row0 < row1 else None
 
 
+# The file-against-file check works a square of this many degrees at a time: 36 M pixels of
+# 3 arc-seconds, ~150 MB a file.
+TILE_DEG = 5
+
+
+def filled_blocks(ds) -> list[Window]:
+    """The blocks of a tiled GeoTIFF that may hold people. An empty block always compresses
+    to the same few bytes, so every block of that size is left out unread (most of them:
+    the sea, and a country's whole bounding box); samples of each size are read to be sure
+    it is the empty one."""
+    sizes: dict[int, list[Window]] = defaultdict(list)
+    for (i, j), win in ds.block_windows(1):
+        tag = ds.get_tag_item(f"BLOCK_SIZE_{j}_{i}", "TIFF", bidx=1)
+        sizes[int(tag or 0)].append(win)
+    out = []
+    looking = True  # sizes above the first one that holds people are not looked at
+    for size in sorted(sizes):
+        wins = sizes[size]
+        if looking and (size == 0 or _all_empty(ds, wins[:: max(1, len(wins) // 12)])):
+            continue
+        looking = False
+        out += wins
+    return out
+
+
+def _all_empty(ds, wins: list[Window]) -> bool:
+    return all(not _valid_pixels(ds.read(1, window=w), ds.nodata)[0].size for w in wins)
+
+
+def tiles_of(path: str) -> tuple[tuple, set[tuple[int, int]]]:
+    """A file's grid, and the TILE_DEG squares (column, row from 180 W, 90 N) its filled
+    blocks reach."""
+    with rasterio.open(path) as ds:
+        found = set()
+        for win in filled_blocks(ds):
+            w, s, e, n = ds.window_bounds(win)
+            for x in range(math.floor((w + 180) / TILE_DEG), math.floor((e + 180) / TILE_DEG) + 1):
+                for y in range(
+                    math.floor((90 - n) / TILE_DEG), math.floor((90 - s) / TILE_DEG) + 1
+                ):
+                    found.add((x, y))
+        return grid_of(ds.transform), found
+
+
+def shared_in_tile(tile: tuple[int, int], files: dict[str, str]) -> dict[tuple[str, str], float]:
+    """{(a, b): people at the pixels both files fill, the smaller of the two at each} inside
+    one square. The files lie on one grid."""
+    w, n = -180 + tile[0] * TILE_DEG, 90 - tile[1] * TILE_DEG
+    area = (w, n - TILE_DEG, w + TILE_DEG, n)
+    seen: list[tuple[str, np.ndarray, np.ndarray]] = []
+    found: dict[tuple[str, str], float] = {}
+    for iso3, path in sorted(files.items()):
+        with rasterio.open(path) as ds:
+            if not (sp := _span(ds, area)):
+                continue
+            win = Window(sp[0], sp[2], sp[1] - sp[0], sp[3] - sp[2])
+            block = ds.read(1, window=win)
+            rows, cols = _valid_pixels(block, ds.nodata)
+            if not rows.size:
+                continue
+            t = ds.window_transform(win)
+            keys = pixel_keys(t.f + (rows + 0.5) * t.e, t.c + (cols + 0.5) * t.a, t)
+            pops = block[rows, cols].astype(np.float64)
+        for other, k2, p2 in seen:  # each in order: a window is read row by row
+            _, i, j = np.intersect1d(k2, keys, assume_unique=True, return_indices=True)
+            if i.size:
+                found[(other, iso3)] = float(np.minimum(p2[i], pops[j]).sum())
+        seen.append((iso3, keys, pops))
+    return found
+
+
+def whole_files(codes: list[str]) -> dict[str, str]:
+    """{place: file} for every WorldPop file these countries' packs count, whole or not, the
+    places added to them too."""
+    files = {c: raster_paths(c, source_for(c)) for c in codes if source_for(c) == "worldpop_100m"}
+    for host in codes:
+        for place, source in ADDED_TO.get(host, {}).items():
+            if source == "worldpop_100m":
+                files[place] = raster_paths(place, source)
+    if many := [c for c, paths in files.items() if len(paths) != 1]:
+        raise RuntimeError(f"expected one WorldPop file each for {', '.join(many)}")
+    return {c: str(paths[0]) for c, paths in files.items()}
+
+
+def shared_pixels(
+    files: dict[str, str], workers: int, only: set[str] | None = None
+) -> tuple[dict[tuple[str, str], float], int]:
+    """({(a, b): people in pixels both files fill}, squares compared) over every file, or
+    for pairs with one of `only`."""
+    with ProcessPoolExecutor(max_workers=workers) as pool:
+        reach = dict(zip(files, pool.map(tiles_of, files.values()), strict=True))
+        if len({grid for grid, _ in reach.values()}) > 1:
+            raise RuntimeError("these files do not share one grid")
+        by_tile: dict[tuple[int, int], dict[str, str]] = defaultdict(dict)
+        for iso3, (_, tiles) in reach.items():
+            for tile in tiles:
+                by_tile[tile][iso3] = files[iso3]
+        jobs = [
+            pool.submit(shared_in_tile, tile, there)
+            for tile, there in sorted(by_tile.items())
+            if len(there) > 1 and (only is None or only & set(there))
+        ]
+        found: dict[tuple[str, str], float] = defaultdict(float)
+        for job in as_completed(jobs):
+            for pair, people in job.result().items():
+                if only is None or only & set(pair):
+                    found[pair] += people
+    return dict(found), len(jobs)
+
+
+def people_in_clips(
+    files: dict[str, str], clips: dict[str, BaseGeometry]
+) -> dict[tuple[str, str], float]:
+    """{(clipped country, file's place): people} where a file counted whole has people inside
+    another country's clip."""
+    found = {}
+    for iso3, path in files.items():
+        with rasterio.open(path) as ds:
+            near = {c: g for c, g in clips.items() if c != iso3 and _span(ds, g.bounds)}
+        if near:
+            totals, _ = raster_people([path], near)
+            found |= {(c, iso3): people for c, people in totals.items() if people > 0}
+    return found
+
+
 def built_countries(packs: Path = PACK_CACHE) -> dict[str, list[float]]:
     """{iso3: bbox [w, s, e, n]} of every built country, from the catalog."""
     catalog = json.loads((packs / "catalog.json").read_text())
@@ -355,12 +489,27 @@ def main(
     fail_above: Annotated[
         float, typer.Option(help="Exit 1 when a pair double counts more people than this")
     ] = 1000.0,
+    packs: Annotated[Path, typer.Option(help="Packs whose countries to check")] = PACK_CACHE,
     out: Annotated[Path, typer.Option(help="JSON results")] = AUDIT_DIR / "overlaps.json",
     workers: Annotated[int, typer.Option(help="Rasters read in parallel")] = 6,
 ) -> None:
     t0 = time.time()
-    boxes = built_countries()
+    boxes = built_countries(packs)
     built = list(boxes)
+    files = whole_files(built)
+    only = {c.upper() for c in country} if country else None
+    with console.status("Comparing WorldPop's files pixel by pixel"):
+        shared_files, squares = shared_pixels(files, workers, only)
+        clipped = {c: clipped_outline(c) for c in built if source_for(c) != "worldpop_100m"}
+        in_clips = people_in_clips(files, clipped)
+    console.print(
+        f"{len(files)} WorldPop files: {sum(shared_files.values()):,.0f} people in pixels two of "
+        f"them fill ({squares:,} squares of {TILE_DEG}° with two files or more); "
+        f"{sum(in_clips.values()):,.0f} inside {', '.join(sorted(clipped)) or 'no clip'}, "
+        f"in {time.time() - t0:.0f} s"
+    )
+    for (a, b), people in sorted({**shared_files, **in_clips}.items(), key=lambda kv: -kv[1]):
+        console.print(f"[red]{a}–{b}: {people:,.1f} people counted twice[/red]")
     candidates = sorted({c.upper() for c in candidate or []} - set(built))
     focus = {c.upper() for c in country or []} | set(candidates) or None
     with console.status("Loading outlines"):
@@ -374,12 +523,18 @@ def main(
             codes = sorted({k for b in focus_boxes for k in near(b, boxes)} | (focus & set(built)))
         outlines |= {iso3: clipped_outline(iso3) for iso3 in codes}
         added = added_places(codes)
-        outlines |= {k: outline_shape(added_clip_path(*hc)) for k, hc in added.items()}
+        outlines |= {
+            k: outline_shape(clip) for k, hc in added.items() if (clip := added_clip_path(*hc))
+        }
         if focus is not None:
             focus |= {k for k, (host, _) in added.items() if host in focus}
     console.print(f"{len(outlines)} outlines loaded in {time.time() - t0:.0f} s")
     with console.status("Finding overlaps"):
-        found = overlaps(outlines, focus)
+        found = {
+            (a, b): area
+            for (a, b), area in overlaps(outlines, focus).items()
+            if not (counted_whole(a) and counted_whole(b) and not {a, b} & set(candidates))
+        }
     console.print(f"{len(found)} overlapping pairs in {time.time() - t0:.0f} s")
 
     rasters = {
@@ -422,6 +577,11 @@ def main(
             {
                 "built": built,
                 "candidates": candidates,
+                "files": {
+                    "compared": sorted(files),
+                    "shared": [[a, b, n] for (a, b), n in sorted(shared_files.items())],
+                    "in_clips": [[a, b, n] for (a, b), n in sorted(in_clips.items())],
+                },
                 "pairs": [asdict(r) | {"both": r.both} for r in results],
             },
             indent=1,
@@ -442,12 +602,13 @@ def main(
     console.print(table)
     total = sum(r.both for r in results)
     over = [r for r in results if r.both > fail_above]
+    twice = sum(shared_files.values()) + sum(in_clips.values())
     console.print(
         f"{len(results)} overlapping pairs, {sum(r.both >= 1 for r in results)} with people in "
         f"both; {total:,.0f} people counted twice in all; {len(over)} pairs over "
         f"{fail_above:,.0f}. Written to {out} in {time.time() - t0:.0f} s."
     )
-    raise typer.Exit(1 if over else 0)
+    raise typer.Exit(1 if over or twice >= 1 else 0)
 
 
 if __name__ == "__main__":

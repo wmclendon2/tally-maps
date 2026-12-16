@@ -15,9 +15,9 @@ Read it before changing the pipeline, the pack format or the resolver.
   for static.js's resolution rule. (API mode, PostGIS + FastAPI, was retired on 2026-10-15.)
 - Data: WorldPop Global2 R2025A constrained 100 m, year 2020 (`ingest/worldpop_hub.py`), for
   every country but Micronesia, Palau, and Wallis and Futuna, which keep Meta HRSL 30 m via
-  HDX (`ingest.config.WORLDPOP_COUNTRIES` / `META_COUNTRIES`; `ingest/hdx.py`; Norfolk Island's
-  people go in Australia's pack and the Palestinian Territories' in East Jerusalem in
-  Israel's, `build_packs.ADDED_TO`), clipped to geoBoundaries ADM0
+  HDX (`ingest.config.WORLDPOP_COUNTRIES` / `META_COUNTRIES`; `ingest/hdx.py`; Norfolk Island's,
+  Christmas Island's and Cocos's people go in Australia's pack and the Palestinian Territories' in East Jerusalem in
+  Israel's, `build_packs.ADDED_TO`). WorldPop's files are counted whole; outlines are geoBoundaries ADM0
   (Natural Earth for HKG/MAC/JEY/VIR/PCN/GRL/SXM/MAF/SPM/ESH, Finland's ADM1 unit for ALA,
   `ingest/boundaries.py`). Base H3 res 9, pyramid down to res 3.
 - Docs: `README.md` (for people without an AI tool: every step a plain command; keep it and
@@ -29,7 +29,11 @@ Read it before changing the pipeline, the pack format or the resolver.
 
 - `web/static.js` ports `ingest/resolve.py`: same automatic resolution (AUTO_TARGET_CELLS
   4000), Fine = exactly one level finer capped at the base res, MAX_CELLS_LIMIT 40,000 with
-  a refusal (never a silent coarser answer). **Change both together**
+  a refusal (never a silent coarser answer). The edge is counted in finer cells (F-52,
+  `ingest/edges.py`): down to res 9 where Normal is res 6 or finer, else res 7, from Normal's
+  level only, so Normal and Fine give one total. An edge hexagon carries only the people inside;
+  never count an edge at a coarser level because a file is missing (say it is missing). Checks get
+  a shape's count from `PackStore.count_shape`, not from `Resolved.cells`. **Change both together**
   and run `scripts/browser_parity.py`. `build_packs.py`'s `country_resolution` ports
   `countryResolution` in static.js.
 - Shell versioning: `index.html` loads `app.js?v=N`, `static.js?v=N`, `files.js?v=N`, `style.css?v=N`,
@@ -86,6 +90,7 @@ Read it before changing the pipeline, the pack format or the resolver.
   its levels (`browser_countries.py` compares them on real data), so it may answer drawn shapes:
   `standIns` in static.js swaps it for all of a country's parts or none, never both, and only
   when it costs fewer bytes than the parts still missing, so a saved country reads its parts.
+  `edge_overview` is a second one, res 7 alone, for the edges of huge shapes (F-52).
   `build_static.py` writes them, so they change no country's pack. The catalog listing one the host
   does not serve only costs the parts (`notServed`), even when the catalog cannot be read again. Every record in `tally-packs` shows in the ? panel
   and Remove deletes it: a kept overview (`overviewBytes`, `savedContinents`) counts too.
@@ -133,22 +138,19 @@ Read it before changing the pipeline, the pack format or the resolver.
 - Meta has no file for RUS, CHN, PAK, CAN, GRL, MAR, SDN, SSD, SOM, ESH (and others; see the
   coverage map). Meta's JEY file has no data over Jersey. The 38 in
   `WORLDPOP_COUNTRIES` are WorldPop 100 m (`build_packs.SOURCE_FOR`). WorldPop's files hold
-  only their own country (cut at LSIB), so a WorldPop country's clip is its outline grown
-  0.1° (`boundaries.CLIP_GROW_DEG`; coarse outlines cut off Bandar Abbas and Nampo), or its
-  Natural Earth unit grown and not cut back at the other units (Natural Earth's line across
-  St Martin lost a third of Sint Maarten), and cut at built Meta neighbors by the overlap
-  split; its map outline, no-data mask and area stay plain. China's clip adds Natural
-  Earth's coast (`CLIP_WITH_NATURAL_EARTH`; geoBoundaries' lost 2.45 M). Two WorldPop
-  countries' overlap is not cut: both clips keep it (`overlaps.kept_by_both`, also CHN with
-  HKG and MAC), as no pixel is in both files (`audit_overlaps.py` compares one grid pixel by
-  pixel). Western Sahara is the whole territory (`boundaries.NE_PART_OF`; Natural Earth's is
-  the strip east of the Moroccan wall), and Morocco's drawn outline and area stop at its
-  27°40′ N line (`boundaries.outline_path`). A place added to another's pack is clipped by
-  `overlaps.added_clip_path` (the host's outline less what it gives away) and audited as
-  `PLACE@HOST`. Clip keys (`overlaps.split_key`) cover the grow of the neighbors a clip
-  is cut at; grown outlines are cached in `data/boundaries/grown/`. The three Meta islands'
-  clips are grown too (no neighbor within reach). Growing a detailed coast or a crowd of
-  islets takes `boundaries.grown`'s two steps; a plain buffer needed 6-9 GB (AUS, TCA).
+  only their own country (cut at LSIB), and no pixel has people in two of them
+  (`audit_overlaps.py` reads them all), so each is **counted whole, with no clip**
+  (`overlaps.counted_whole`, F-48): clipped to outlines, even grown 0.1°, they lost 915,299
+  people (Ushuaia, San Andrés, Car Nicobar). A new WorldPop release needs that audit before it
+  is trusted the same way. Still clipped: the three Meta islands, to their outline grown 0.1°
+  (`boundaries.CLIP_GROW_DEG`; no neighbor within reach), and PSE, divided with ISR
+  (`CLIP_LEAVES_OUT`, `overlaps.added_clip_path`; audited as `PLACE@HOST`). Outlines still give
+  the map's line, the no-data mask and the area. Western Sahara is the whole territory
+  (`boundaries.NE_PART_OF`; Natural Earth's is the strip east of the Moroccan wall), and
+  Morocco's drawn outline and area stop at its 27°40′ N line (`boundaries.outline_path`). Clip
+  keys (`overlaps.split_key`) cover the grow of the neighbors a clip is cut at; grown outlines
+  are cached in `data/boundaries/grown/`. Growing a detailed coast or a crowd of islets takes
+  `boundaries.grown`'s two steps; a plain buffer needed 6-9 GB (AUS, TCA).
   geoBoundaries publishes outlines as CC BY 4.0, but each outline's source keeps its own
   license (85 of the 233 are ODbL, mostly OpenStreetMap; NOTICE.md lists them). Before building a new country, take it into the overlap
   split (below): Meta's bounding-box files can hold people inside a neighbor's claim
@@ -161,7 +163,7 @@ Read it before changing the pipeline, the pack format or the resolver.
   (`CLAIM_SHARE`, `MIN_DENSITY` in `build_static.py`).
 - Neighboring outlines overlap where their sources disagree (1.67 M people were in two
   packs with Meta's files). With WorldPop on every side, every overlap is kept by both and
-  CGAZ cuts nothing today; the split stays for any pair with a Meta country. Packs are clipped to `ingest/overlaps.clip_path` (the outline minus the overlaps
+  CGAZ cuts nothing today; the split stays for any pair with a Meta country. Meta packs are clipped to `ingest/overlaps.clip_path` (the outline minus the overlaps
   given away along CGAZ, cached in `data/boundaries/clip/`), not the raw outline. Who
   gets each overlap's rest is checked in (`reference/overlap_split.json`); a build reads
   CGAZ itself (`data/cgaz/`, 162 MB, pinned by commit and sha256; the line through the
@@ -220,8 +222,7 @@ Always run uv as `UV_CACHE_DIR=.uv-cache uv ...` (the cache lives in `./.uv-cach
 - `docs/ROADMAP.md` is the feature pipeline: the maintainer decides what moves. File new
   ideas in Inbox with a first sizing, shape items when asked, and record shipped items with
   the date.
-- Not built yet: parity polygons outside Africa/Brazil (F-28), the browser checks in CI
-  (F-27 level 2).
+- Not built yet: the browser checks in CI (F-27 level 2).
 - CI: `.github/workflows/check.yml` runs `make check`'s steps on every push and pull
   request (no data needed). Keep the actions pinned by commit hash; a push that changes a
   workflow needs the `workflow` scope on the GitHub login.

@@ -28,7 +28,6 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Annotated
 
-import numpy as np
 import typer
 from browser_parity import chrome, serve
 from packstore import PackStore
@@ -72,11 +71,7 @@ def reference(store: PackStore, geometry: dict, detail: int) -> int:
     """The count ingest/resolve.py gives for the same shape over the same packs."""
     base = max(e["max_resolution"] for e in store.entries.values())
     r = resolve(geometry, base, detail=detail)
-    ids = np.array([int(c, 16) for c in r.cells], dtype=np.uint64)
-    pops = np.zeros(ids.size)
-    for p in store.by_country(ids, r.resolution, store.countries_for(ids)).values():
-        pops += p
-    return round(float(pops.sum()))
+    return round(sum(store.count_shape(r).values()))
 
 
 def build(where: Path) -> Path:

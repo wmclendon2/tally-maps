@@ -88,6 +88,9 @@ NE_PART_OF = {"ESH": ("MAR", 27 + 40 / 60)}
 GEOBOUNDARIES_CODE = {"KOS": "XKX"}
 
 
+# How far a clip is grown past its outline. Since F-48 a WorldPop file is counted whole
+# (overlaps.counted_whole), so this shapes the packs of the three Meta countries and
+# Palestine only; for the rest it is what split_overlaps.py and the audit's candidates read.
 # Countries whose raster holds only their own people, so their clip can safely reach past
 # their outline: WorldPop's files are cut at LSIB, the US State Department's line. Their
 # outline is grown by this many degrees (about 10 km) to take in the coast and the border
