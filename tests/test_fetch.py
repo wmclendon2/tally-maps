@@ -81,3 +81,20 @@ def test_short_body_is_retried(monkeypatch):
 
     monkeypatch.setattr(fetch.urllib.request, "urlopen", fake_urlopen)
     assert fetch._get_urllib("http://x", 5, 6) == b"full body!"
+
+
+def test_a_file_is_written_whole_or_not_at_all(tmp_path, monkeypatch):
+    path = tmp_path / "new" / "catalog.json"
+    fetch.write_whole(path, "old")
+    monkeypatch.setattr(fetch.Path, "replace", lambda *a: (_ for _ in ()).throw(OSError("killed")))
+    with pytest.raises(OSError):
+        fetch.write_whole(path, "new")
+    assert path.read_text() == "old" and [f.name for f in path.parent.iterdir()] == [path.name]
+
+
+def test_writing_a_file_replaces_a_link_to_another_copy(tmp_path):
+    kept, path = tmp_path / "kept", tmp_path / "now"
+    kept.write_text("old")
+    path.hardlink_to(kept)
+    fetch.write_whole(path, "new")
+    assert (kept.read_text(), path.read_text()) == ("old", "new")

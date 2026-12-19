@@ -22,6 +22,7 @@ import os
 import zipfile
 from collections.abc import Callable, Iterable
 from concurrent.futures import FIRST_COMPLETED, Future, ProcessPoolExecutor, wait
+from concurrent.futures.process import BrokenProcessPool
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -86,7 +87,10 @@ def run(
     """Run `(key, cost, fn, args)` jobs, largest cost first, `workers` at a time.
 
     `fn` must be a module-level function (it is pickled). `on_done(outcome, done, total)`
-    runs in the parent as each job finishes; a job that raises is reported, not fatal.
+    runs in the parent as each job finishes; a job that raises is reported, not fatal. Neither
+    is one whose process dies (the system's out-of-memory killer, a crash in GDAL). That takes
+    the whole pool with it, and nothing says which job did it, so the ones cut short run again
+    one at a time, and one that dies alone is reported.
     With one worker everything runs in this process, in the same order.
     """
     ordered = sorted(jobs, key=lambda j: -j[1])
@@ -108,25 +112,48 @@ def run(
 
     # spawn, not fork: a forked child would inherit GDAL's and psycopg's state mid-flight.
     ctx = mp.get_context("spawn")
-    with ProcessPoolExecutor(
-        max_workers=min(workers, total), mp_context=ctx, initializer=_init_worker
-    ) as pool:
-        running: dict[Future, str] = {}
-        queue = list(ordered)
-        try:
-            # Submit only as workers free up, so the order above is the order jobs start.
-            while queue or running:
-                while queue and len(running) < workers:
-                    key, _cost, fn, args = queue.pop(0)
-                    running[pool.submit(fn, *args)] = key
-                done, _ = wait(running, return_when=FIRST_COMPLETED)
-                for fut in done:
-                    key = running.pop(fut)
-                    try:
-                        finish(Outcome(key, result=fut.result()))
-                    except Exception as exc:  # noqa: BLE001
-                        finish(Outcome(key, error=exc))
-        except KeyboardInterrupt:
-            pool.shutdown(wait=False, cancel_futures=True)
-            raise
+
+    def pooled(queue: list[tuple], at_once: int) -> list[tuple]:
+        """Run the queue, taking jobs off it; stops early, with the jobs cut short, if a
+        worker process dies."""
+        cut: list[tuple] = []
+        with ProcessPoolExecutor(
+            max_workers=min(at_once, len(queue)), mp_context=ctx, initializer=_init_worker
+        ) as pool:
+            running: dict[Future, tuple] = {}
+            try:
+                # Submit only as workers free up, so the order above is the order jobs start.
+                while (queue and not cut) or running:
+                    while queue and not cut and len(running) < at_once:
+                        _key, _cost, fn, args = queue[0]
+                        try:
+                            running[pool.submit(fn, *args)] = queue[0]
+                        except BrokenProcessPool:
+                            break  # its jobs say so below; this one has not started
+                        queue.pop(0)
+                    if not running:  # died with nothing running: a worker that cannot start
+                        return [queue.pop(0)]
+                    done, _ = wait(running, return_when=FIRST_COMPLETED)
+                    for fut in done:
+                        job = running.pop(fut)
+                        try:
+                            result = fut.result()
+                        except BrokenProcessPool:
+                            cut.append(job)
+                            continue
+                        except Exception as exc:  # noqa: BLE001
+                            finish(Outcome(job[0], error=exc))
+                            continue
+                        finish(Outcome(job[0], result=result))
+            except KeyboardInterrupt:
+                pool.shutdown(wait=False, cancel_futures=True)
+                raise
+        return cut
+
+    queue = list(ordered)
+    while queue:
+        for job in pooled(queue, workers):
+            if pooled([job], 1):
+                error = RuntimeError("its process was stopped, most likely for want of memory")
+                finish(Outcome(job[0], error=error))
     return outcomes

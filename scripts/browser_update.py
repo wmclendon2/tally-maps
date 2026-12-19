@@ -12,6 +12,8 @@ its service worker, then changes the served copy under the open page, as a deplo
      the notice.
   3. A rebuilt country (its pack files renamed in a new catalog, the old ones gone): the
      open page still gets the country's exact total, with no error, and the notice.
+     Again with the release noticed by the page itself while a shape's packs are still
+     downloading, and by two counts at once: each gives the whole count, with no error.
   4. A pack gone with nothing new in the catalog: the error says so in words, with no
      HTTP status in it.
   5. The circle's own country rebuilt as well, then Reload from the notice: the same
@@ -25,6 +27,7 @@ Exits 1 on any failure. The copy's packs are links to --dist's, so it costs no d
 from __future__ import annotations
 
 import json
+import os
 import re
 import shutil
 import sys
@@ -74,25 +77,37 @@ def bump_shell(site: Path) -> int:
     return old + 1
 
 
-def rename_packs(site: Path, iso3: str) -> None:
-    """A rebuilt country: new file names in a new catalog, the old files gone."""
+def rename_packs(site: Path, iso3: str, tag: str = "f31renamed", keep: bool = False) -> None:
+    """A rebuilt country: new file names in a new catalog, the old files gone (or kept, for a
+    download the old name already started)."""
+
+    def move(old: str, new: str) -> None:
+        file = site / "packs" / old
+        if keep:
+            (site / "packs" / new).symlink_to(file.resolve())
+        else:
+            file.rename(site / "packs" / new)
+
     path = site / "packs" / "catalog.json"
     catalog = json.loads(path.read_text())
     entry = next(c for c in catalog["countries"] if c["iso3"] == iso3)
     for i, part in enumerate(entry["parts"]):
-        new = f"{iso3}.f31renamed{i}.tlyp.gz"
-        (site / "packs" / part["url"]).rename(site / "packs" / new)
+        new = f"{iso3}.{tag}{i}.tlyp.gz"
+        move(part["url"], new)
         part["url"] = new
     # A country with an overview reads that first, so it moves too.
     if overview := entry.get("overview"):
-        new = f"{iso3}.f31renamed-overview.tlyp.gz"
-        (site / "packs" / overview["url"]).rename(site / "packs" / new)
+        new = f"{iso3}.{tag}-overview.tlyp.gz"
+        move(overview["url"], new)
         overview["url"] = new
     if edge := entry.get("edge_overview"):
-        new = f"{iso3}.f31renamed-edge.tlyp.gz"
-        (site / "packs" / edge["url"]).rename(site / "packs" / new)
+        new = f"{iso3}.{tag}-edge.tlyp.gz"
+        move(edge["url"], new)
         edge["url"] = new
+    then = path.stat().st_mtime
     path.write_text(json.dumps(catalog, separators=(",", ":")))
+    # The test server tells versions apart by the second, so two releases never share one.
+    os.utime(path, (then + 2, then + 2))
 
 
 def stored_files(page, iso3: str) -> list[str]:
@@ -112,21 +127,22 @@ def stored_files(page, iso3: str) -> list[str]:
 
 
 def pick(dist: Path) -> list[dict]:
-    """Three small countries with people: one to count around, one to rebuild, one to lose."""
+    """Five small countries with people: one to count around, one to rebuild, one to lose, one to
+    rebuild while it downloads and one while two counts ask for it."""
     catalog = json.loads((dist / "packs" / "catalog.json").read_text())
     small = sorted(
         (c for c in catalog["countries"] if c["total"] > 100_000 and len(c["parts"]) == 1),
         key=lambda c: c["bytes"],
     )
-    if len(small) < 3:
-        raise typer.BadParameter(f"{dist} needs three one-part countries; build more")
-    return small[:3]
+    if len(small) < 5:
+        raise typer.BadParameter(f"{dist} needs five one-part countries; build more")
+    return small[:5]
 
 
 def run(site: Path, url: str, countries: list[dict]) -> list[str]:
     from playwright.sync_api import sync_playwright
 
-    around, rebuilt, lost = countries
+    around, rebuilt, lost, midway, twice = countries
     failures: list[str] = []
 
     def check(ok: bool, what: str) -> None:
@@ -194,6 +210,48 @@ def run(site: Path, url: str, countries: list[dict]) -> list[str]:
             f"3. {rebuilt['name']} rebuilt under the page: {got}, expected {rebuilt['total']:,}",
         )
         check(notice.is_visible(), "3. ... and the notice")
+
+        # A country nothing has read yet, with a shape round its busiest place.
+        shape = page.evaluate(
+            """([w, s, e, n]) => ({type: "Polygon",
+                coordinates: [[[w, s], [e, s], [e, n], [w, n], [w, s]]]})""",
+            midway["bbox"],
+        )
+        held: list = []
+        pack = re.compile(rf"/packs/{midway['iso3']}\.")
+        page.route(pack, lambda route: held.append(route))
+        page.evaluate(
+            """(shape) => { window.midway = TallyStatic.query(shape, 0).then(
+                (r) => ({total: r.total, missing: r.missing}), (e) => ({error: e.message})); }""",
+            shape,
+        )
+        while not held:
+            page.wait_for_timeout(20)
+        rename_packs(site, midway["iso3"], "f53midway", keep=True)
+        noticed = page.evaluate("TallyStatic.checkForUpdate()")
+        page.unroute(pack)
+        for route in held:
+            route.continue_()
+        got = page.evaluate("window.midway")
+        again = page.evaluate("async (s) => (await TallyStatic.query(s, 0)).total", shape)
+        check(
+            noticed and got.get("total") == again and again > 0 and not got.get("missing"),
+            f"3. a release noticed while {midway['name']}'s packs download: {got}, expected {again:,}",
+        )
+
+        rename_packs(site, twice["iso3"], "f53twice")
+        got = page.evaluate(
+            """async ([iso3, [w, s, e, n]]) => {
+                const shape = {type: "Polygon", coordinates: [[[w, s], [e, s], [e, n], [w, n], [w, s]]]};
+                const said = (p) => p.then((r) => r.total, (e) => e.message);
+                return Promise.all([said(TallyStatic.query(shape, 0)), said(TallyStatic.country(iso3, 0))]);
+            }""",
+            [twice["iso3"], twice["bbox"]],
+        )
+        check(
+            all(isinstance(n, (int, float)) and n > 0 for n in got) and got[1] == twice["total"],
+            f"3. two counts of {twice['name']} at once, its packs renamed: {got}",
+        )
 
         for file in [
             *lost["parts"],

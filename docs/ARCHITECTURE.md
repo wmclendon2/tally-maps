@@ -125,7 +125,16 @@ The resolution is chosen per question (`web/static.js`, with the Python referenc
 - **Fine:** the same count drawn exactly one level finer, but never finer than the source's base resolution,
   since nothing is stored below it.
 - A shape that needs more than 40,000 cells is refused with a message. It is never quietly
-  answered at a coarser level than the one asked for.
+  answered at a coarser level than the one asked for. The cells its edge crosses count too
+  (F-53): a long thin shape has few centers inside and a very long edge. Normal, which picks
+  its own level, goes coarser for that; Fine stays one finer than Normal, or refuses.
+
+**Sides over 180° long** (F-53). Files write a shape across the 180° meridian with its corners
+jumping from +179 to -179, so a longer side is read as crossing it. A shape drawn with a side
+that long means what it looks like, so the app adds corners along the side as it is drawn
+(`shortSides`), and links and saved files carry them. A file's box from -180 to 180 would fold
+to no width, so it is read as the whole way round (`openRing`, `open_ring`). A shape wider than
+360° is refused.
 
 ## Country packs
 

@@ -130,6 +130,10 @@ def candidates() -> dict[str, Candidate]:
     return dict(sorted(out.items()))
 
 
+# In a country's folder while its files are being downloaded.
+UNFINISHED = "unfinished-download.txt"
+
+
 def country_dir(iso3: str) -> Path:
     return RAW_DIR / "meta" / iso3.upper()
 
@@ -191,7 +195,18 @@ def _download_urllib(url: str, part: Path, *, progress, attempts: int) -> None:
 def fetch_country(cand: Candidate, *, progress=None) -> list[Path]:
     """Download one country's general raster archive; cached under data/raw/meta/<ISO3>."""
     d = country_dir(cand.iso3)
-    return [download(r.url, d / r.name, progress=progress) for r in cand.resources]
+    d.mkdir(parents=True, exist_ok=True)
+    marker = d / UNFINISHED
+    marker.write_text("\n".join(r.name for r in cand.resources))
+    paths = [download(r.url, d / r.name, progress=progress) for r in cand.resources]
+    marker.unlink()
+    return paths
+
+
+def unfinished(iso3: str) -> bool:
+    """Whether a download of this country stopped before its last file: what is there may be
+    some of its tiles, and a pack built from those would lack whole regions."""
+    return (country_dir(iso3) / UNFINISHED).exists()
 
 
 @app.command()

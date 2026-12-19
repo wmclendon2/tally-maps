@@ -37,6 +37,13 @@ but it is a deliberate choice.
 | F-48 | Places with people and no pack: Martinique, Gibraltar, the Caribbean Netherlands, Saint Helena, Svalbard, Tokelau (the islands half shipped) | Inbox | S | ★★ | ✅ | WorldPop's server, down 2026-12-15 |
 | F-50 | Say how far a small shape's count can be trusted | Inbox | S | ★★ | ✅ | — |
 | F-51 | WorldPop's weak spots: Morocco's cities, Uzbekistan's provinces, India's districts, the Niger Delta | Inbox | S–M | ★★ | ✅ | F-36 |
+| F-53 | Third code review: counting fixes and safer pack builds | Doing | M | ★★★ | ✅ | — |
+| F-54 | Third code review: saved countries, browser storage and error messages | Shaped | M | ★★ | ✅ | F-53 |
+| F-55 | A small count should not wait behind a large download; progress that stays on screen | Inbox | S–M | ★★ | ✅ | — |
+| F-56 | Take the build date out of the packs, so unchanged data keeps its file names | Inbox | S | ★★ | ✅ | The next data rebuild |
+| F-57 | Redo a clip when the outline it was cut from changes | Inbox | S | ★★ | ✅ | Before the next outline refresh |
+| F-58 | Sturdier raster downloads: resume WorldPop's files, notice a changed Meta file | Inbox | S | ★ | ✅ | — |
+| F-59 | Small build fixes: opening view across 180°, `--out` on a built site, a hidden warning, an unneeded download | Inbox | S | ★ | ✅ | — |
 
 Numbers missing from this board (F-24) are items about the hosted site, which this repo
 does not cover.
@@ -666,6 +673,35 @@ Candidates still open:
   WorldPop's people). Check against census figures or imagery; where WorldPop is wrong, a
   per-country source (as for the three islands) or a bottom-up grid. Effort: S to check,
   M to act.
+- **F-53:** from a review of `static.js`, `ingest/` and `build_packs.py` on 2026-12-18. Counting:
+  a release noticed during a download could make a count 0 or far too low; a side over 180° was
+  counted on the wrong side of the globe and one of exactly 180° gave Normal and Fine different
+  totals; a long thin shape passed the 40,000 limit and froze the page; a retry gave up when
+  something else had read the new catalog first. Builds: a failed `--fresh` deleted good packs;
+  an empty result replaced one; another source or year was reused or added together; half-written
+  files, shared temporary names, two builds at once and a killed worker.
+- **F-54:** from the same review. A save says so when storage is full or unavailable; storage that
+  closes or fails is opened again, and never hides the Country tab or leaves Save and Remove
+  disabled; the manifest's and catalog's failures, and a browser too old to unpack a pack, are said
+  in words, in every language; after a data release, the saved countries that went are listed with
+  a button to save them again, not downloaded unasked. Effort: M.
+- **F-55:** downloads are first come, first served, three at a time, and an overtaken count's stay
+  in the queue, so a small country can wait for all of China. Drop an overtaken count's queued
+  files and let a count go ahead of saves. A count that asks for a file already on its way shows no
+  megabytes: give each file a list of listeners. Effort: S to M.
+- **F-56:** the `built` date in a pack's header is part of what names it, so rebuilding the same
+  data on another day renames it and visitors download it again. Keep the date in the catalog only.
+  It renames every pack once, so it goes with the next data rebuild. Effort: S.
+- **F-57:** `split_key` covers the pairs and settings, not the outline files, so a refreshed outline
+  (Israel's or Palestine's, say) leaves the old clip in use. Hash the outlines into it. Effort: S.
+- **F-58:** `worldpop_hub.py` starts over after 30 minutes, too short for the USA's 1.5 GB on a slow
+  line; `hdx.py` resumes a partial file without checking that the file is still the same one, adds
+  two releases of one year together, and without curl cannot finish a complete partial file.
+  Effort: S.
+- **F-59:** a build of only New Zealand or Fiji opens on the whole world (a bounding box across
+  180°); `build_packs.py --out` on a built site removes its overviews; the warning that two packs may
+  count the same people is silent in a parallel build; Israel's and Palestine's clips download CGAZ
+  though they cut nothing with it. Effort: S.
 - **F-18:** parked because it needs a server and conflicts with the privacy promise.
   Revisit if F-02 shows demand beyond what a browser can handle.
 

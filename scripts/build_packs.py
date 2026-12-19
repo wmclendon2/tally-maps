@@ -55,6 +55,7 @@ name exactly the parts a polygon needs with no country outlines at all.
 
 from __future__ import annotations
 
+import contextlib
 import gzip
 import hashlib
 import json
@@ -67,6 +68,11 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Annotated
 
+try:
+    import fcntl
+except ImportError:  # Windows
+    fcntl = None
+
 import h3
 import numpy as np
 import typer
@@ -74,8 +80,16 @@ from rich.console import Console
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from ingest.config import DATA_DIR, MIN_RESOLUTION, SOURCES, WORLDPOP_COUNTRIES, source_keys
+from ingest.config import (
+    DATA_DIR,
+    MIN_RESOLUTION,
+    SOURCES,
+    WORLDPOP_COUNTRIES,
+    WORLDPOP_YEAR,
+    source_keys,
+)
 from ingest.continents import continent_name, name_of
+from ingest.fetch import write_whole
 from ingest.resolve import AUTO_TARGET_CELLS, EDGE_COARSE, MAX_CELLS_LIMIT
 
 MAGIC = b"TLYP"
@@ -363,6 +377,8 @@ def build_country(
     levels = tidy(whole_people(tidy(levels)))
     base = SOURCES[source_keys(source)[0]].base_resolution
     country_total = float(levels[base][1].sum())
+    if not country_total:
+        raise RuntimeError("no people in its raster: wrong outline, or an empty file")
     built = datetime.now(UTC).date().isoformat()
     pieces = split(levels, max_part_mb * 1e6)
     files, parts = [], []
@@ -515,12 +531,17 @@ def country_outline(iso3: str) -> list[dict]:
 
 
 def raster_paths(iso3: str, source: str) -> list[Path]:
-    """The cached rasters for a country, downloading them (HDX, WorldPop) if there are none."""
+    """The cached rasters for a country, downloading them (HDX, WorldPop) if there are none.
+
+    Every file returned is added up, so two of one country must be tiles, never two releases.
+    """
     src = SOURCES[source]
     paths = src.default_paths(iso3)
     if source == "worldpop_100m":
         from ingest import worldpop_hub
 
+        if len(paths) > 1:
+            raise RuntimeError(f"more than one raster for {worldpop_hub.YEAR}: {names_of(paths)}")
         return paths or worldpop_hub.fetch_country(iso3)
     if source != "meta_hrsl":
         if not paths:
@@ -530,10 +551,17 @@ def raster_paths(iso3: str, source: str) -> list[Path]:
 
     # Tiled countries (BRA, AUS, USA) ship as region zips without "_general_" in the name.
     paths = paths or sorted(hdx.country_dir(iso3).glob("*.zip"))
-    if not paths:
-        console.print(f"{iso3}: no raster under data/raw/meta, downloading from HDX")
+    if not paths or hdx.unfinished(iso3):
+        what = "its download did not finish" if paths else "no raster under data/raw/meta"
+        console.print(f"{iso3}: {what}, downloading from HDX")
         paths = hdx.fetch_country(hdx.candidates()[iso3])
+    if len({v for p in paths for v in VINTAGE_RE.findall(p.name)}) > 1:
+        raise RuntimeError(f"rasters of more than one date: {names_of(paths)}")
     return paths
+
+
+def names_of(paths: list[Path]) -> str:
+    return ", ".join(p.name for p in paths)
 
 
 def data_version(paths: list[Path]) -> str:
@@ -583,10 +611,18 @@ def load_entries(out: Path) -> dict[str, dict]:
     if cat.get("format", [0])[0] != FORMAT[0]:
         return {}
     return {
-        e["iso3"]: e
-        for e in cat.get("countries", [])
-        if "parts" in e and all((out / p["url"]).exists() for p in e["parts"])
+        e["iso3"]: e for e in cat.get("countries", []) if "parts" in e and not lost_parts(out, e)
     }
+
+
+def lost_parts(out: Path, entry: dict) -> list[str]:
+    """A country's pack files that are missing, or not the size they were written with."""
+
+    def whole(p: dict) -> bool:
+        f = out / p["url"]
+        return f.exists() and f.stat().st_size == p.get("bytes", f.stat().st_size)
+
+    return [p["url"] for p in entry["parts"] if not whole(p)]
 
 
 def refuse_lost_packs(out: Path, todo: list[str]) -> None:
@@ -604,15 +640,13 @@ def refuse_lost_packs(out: Path, todo: list[str]) -> None:
     lost = {
         e["iso3"]: missing
         for e in cat.get("countries", [])
-        if "parts" in e
-        and e["iso3"] not in todo
-        and (missing := [p["url"] for p in e["parts"] if not (out / p["url"]).exists()])
+        if "parts" in e and e["iso3"] not in todo and (missing := lost_parts(out, e))
     }
     if lost:
         said = "; ".join(f"{iso3} ({', '.join(files)})" for iso3, files in sorted(lost.items()))
         codes = " ".join(f"--country {iso3}" for iso3 in sorted(lost))
         raise RuntimeError(
-            f"pack files are missing for {said}. Rebuild with {codes}, "
+            f"pack files are missing or cut short for {said}. Rebuild with {codes}, "
             "or pass --fresh to drop every country this run does not build."
         )
 
@@ -696,7 +730,7 @@ def write_overviews(out: Path, entries: dict[str, dict]) -> list[dict]:
     found = []
     for continent in sorted(by_continent):
         packed, entry = build_overview(continent, by_continent[continent], out)
-        (out / entry["parts"][0]["url"]).write_bytes(packed)
+        write_whole(out / entry["parts"][0]["url"], packed)
         found.append(entry)
     return found
 
@@ -758,10 +792,10 @@ def write_country_overviews(out: Path, entries: dict[str, dict]) -> list[dict]:
         enrich(e, out)
         if country_overview_finest(e) is not None:
             packed, e["overview"] = build_country_overview(e, out)
-            (out / e["overview"]["url"]).write_bytes(packed)
+            write_whole(out / e["overview"]["url"], packed)
             if edge := build_edge_overview(e, out):
                 packed, e["edge_overview"] = edge
-                (out / e["edge_overview"]["url"]).write_bytes(packed)
+                write_whole(out / e["edge_overview"]["url"], packed)
             found.append(e)
     return found
 
@@ -788,7 +822,7 @@ def write_catalog(
     }
     if continents:
         catalog["continents"] = continents
-    (out / "catalog.json").write_text(json.dumps(catalog, separators=(",", ":")))
+    write_whole(out / "catalog.json", json.dumps(catalog, separators=(",", ":")))
     return catalog
 
 
@@ -816,12 +850,20 @@ def build_one(iso3: str, out: Path, max_part_mb: float, quiet: bool) -> tuple[di
     files, entry = build_country(iso3, pack_source(iso3), levels, features, vintage, max_part_mb)
     entry["area_km2"] = country_area(iso3)
     for part, packed in zip(entry["parts"], files, strict=True):
-        (out / part["url"]).write_bytes(packed)
+        write_whole(out / part["url"], packed)
     return entry, time.perf_counter() - t
 
 
 def job_cost(iso3: str) -> float:
-    """Uncompressed raster bytes already on disk (0 if they still need downloading)."""
+    """Uncompressed raster bytes already on disk (0 if they still need downloading, or cannot
+    be read: the country's own job says what is wrong with them)."""
+    try:
+        return raster_bytes(iso3)
+    except (OSError, zipfile.BadZipFile):
+        return 0.0
+
+
+def raster_bytes(iso3: str) -> float:
     from ingest import hdx
     from ingest.parallel import raw_bytes
 
@@ -834,6 +876,31 @@ def job_cost(iso3: str) -> float:
     return float(raw_bytes(paths))
 
 
+@contextlib.contextmanager
+def only_build(out: Path):
+    """Hold the pack folder for one build. Each writes the catalog it read at its start and
+    prunes what that does not list, so two at once would delete each other's countries."""
+    if fcntl is None:
+        yield
+        return
+    with (out / ".build.lock").open("w") as f:
+        try:
+            fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise RuntimeError(f"another build is using {out}; wait for it to finish") from None
+        yield
+
+
+def stale(entry: dict) -> str | None:
+    """Why a cached pack no longer is what a build would make, or None."""
+    iso3 = entry["iso3"]
+    if entry.get("source") != pack_source(iso3):
+        return f"built from {entry.get('source')}, now {pack_source(iso3)}"
+    if source_for(iso3) == "worldpop_100m" and entry.get("data_version") != WORLDPOP_YEAR:
+        return f"data of {entry.get('data_version')}, now {WORLDPOP_YEAR}"
+    return None
+
+
 def ensure(
     countries: list[str],
     out: Path = PACK_CACHE,
@@ -844,19 +911,40 @@ def ensure(
     workers: int = 1,
 ) -> dict[str, dict]:
     """Build the countries' packs into `out` (reusing cached ones unless `rebuild`) and
-    rewrite its catalog. Returns every entry in the catalog, by ISO3.
+    rewrite its catalog. Returns every entry in the catalog, by ISO3. A cached pack from
+    another source or year than a build would use now is rebuilt.
 
     With several `workers`, countries are built in parallel (ingest.parallel). The
     catalog is rewritten after each country, so an interrupted run keeps what it
-    finished; stale part files are pruned only at the end.
+    finished; stale part files are pruned only at the end, and only if every country was
+    built: after a failure the old packs all stay, with `fresh` too.
     """
+    out.mkdir(parents=True, exist_ok=True)
+    with only_build(out):
+        return _ensure(countries, out, rebuild, fresh, max_part_mb, workers)
+
+
+def _ensure(
+    countries: list[str], out: Path, rebuild: bool, fresh: bool, max_part_mb: float, workers: int
+) -> dict[str, dict]:
     from ingest import parallel
 
-    out.mkdir(parents=True, exist_ok=True)
-    entries = {} if fresh else load_entries(out)
+    try:
+        entries = load_entries(out)
+    except json.JSONDecodeError:
+        if not fresh:
+            raise RuntimeError(
+                f"{out / 'catalog.json'} cannot be read (a run stopped while writing it?). "
+                "Pass --fresh to start a new one: only this run's countries are kept."
+            ) from None
+        entries = {}
     todo = []
     for iso3 in countries:
-        if iso3 in entries and not rebuild:
+        why = stale(entries[iso3]) if iso3 in entries else None
+        if why and not (rebuild or fresh):
+            console.print(f"{iso3}: {why}, rebuilding")
+            todo.append(iso3)
+        elif iso3 in entries and not (rebuild or fresh):
             console.print(f"{iso3}: packs cached in {out}, reusing (--rebuild to redo)")
         else:
             todo.append(iso3)
@@ -887,11 +975,14 @@ def ensure(
         (iso3, job_cost(iso3), build_one, (iso3, out, max_part_mb, workers > 1)) for iso3 in todo
     ]
     parallel.run(jobs, workers, on_done)
+    if failures:
+        write_catalog(out, entries)
+        raise RuntimeError(f"pack build failed for {', '.join(failures)}; no old pack was removed")
+    if fresh:
+        entries = {iso3: e for iso3, e in entries.items() if iso3 in countries}
     write_catalog(out, entries)
     for name in prune(out, entries):
         console.print(f"  removed stale {name}")
-    if failures:
-        raise RuntimeError(f"pack build failed for {', '.join(failures)}")
     return entries
 
 

@@ -18,7 +18,7 @@ import json
 from pathlib import Path
 
 from ingest.config import BOUNDARY_DIR, DATA_DIR, META_COUNTRIES, WORLDPOP_COUNTRIES
-from ingest.fetch import get_bytes
+from ingest.fetch import get_bytes, write_whole
 
 API = "https://www.geoboundaries.org/api/current/gbOpen/{iso3}/ADM{adm}/"
 
@@ -168,11 +168,8 @@ def fetch_boundary(country: str, adm: int = 0, *, force: bool = False) -> Path:
         data = unit_of(json.loads(_download(parent, parent_adm)), name)
     else:
         data = _download(GEOBOUNDARIES_CODE.get(iso3, iso3), adm)
-    path.parent.mkdir(parents=True, exist_ok=True)
     # Replaced, not written through: a worktree's outlines may be links to another's.
-    tmp = path.with_suffix(".tmp")
-    tmp.write_bytes(data)
-    tmp.replace(path)
+    write_whole(path, data)
     return path
 
 
@@ -218,10 +215,7 @@ def outline_path(iso3: str) -> Path:
             }
         ],
     }
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(".tmp")
-    tmp.write_text(json.dumps(out))
-    tmp.replace(path)
+    write_whole(path, json.dumps(out))
     return path
 
 
@@ -230,8 +224,7 @@ def natural_earth_units() -> list[dict]:
     if not NE10_CACHE.exists():
         data = get_bytes(NE10_URL, timeout=300)
         json.loads(data)  # fail before caching a truncated file
-        NE10_CACHE.parent.mkdir(parents=True, exist_ok=True)
-        NE10_CACHE.write_bytes(data)
+        write_whole(NE10_CACHE, data)
     return json.loads(NE10_CACHE.read_text())["features"]
 
 

@@ -54,15 +54,17 @@ const TallyStatic = (() => {
   let manifest = null;
   let catalog = null;
   let catalogBase = null;
-  const byRoot = new Map(); // res-3 cell -> parts whose footprint holds it
-  const parts = new Map(); // url -> part (catalog entry plus iso3, name, maxRes)
+  // install() puts new maps in place of these four, never changes them: a count keeps the ones
+  // it started with, so a release noticed halfway cannot lose it the packs it already has.
+  let byRoot = new Map(); // res-3 cell -> parts whose footprint holds it
+  let parts = new Map(); // url -> part (catalog entry plus iso3, name, maxRes)
   // Overview packs, coarse levels only (F-33, F-25). Not in `parts` or `byRoot`: a continent's
   // must never be read for a drawn shape, or it would count the same people twice.
-  const overviews = new Map();
+  let overviews = new Map();
   // A big country's overviews, by iso3: one of its coarse levels, and one of res 7 alone for
   // the edges of huge shapes (F-52). Each holds exactly what the country's parts hold at its
   // levels, so it may stand in for them, all of them or none: see standIns().
-  const countryOverviews = new Map();
+  let countryOverviews = new Map();
   // Overviews the catalog listed and the host answered "gone" for. Names mean one content, so
   // these stay out of standIns for as long as the page is open.
   const notServed = new Set();
@@ -330,10 +332,10 @@ const TallyStatic = (() => {
   // a country's whenever it holds the level and costs less to get than the parts still missing.
   // So a shape over Delhi reads India's overview only at a level the overview has, and a
   // country saved for offline use keeps reading its own parts, with nothing to download.
-  async function standIns(needed, res) {
+  async function standIns(needed, res, held) {
     const out = new Map();
     const holder = (iso3) =>
-      (countryOverviews.get(iso3) ?? []).find((o) => o.minRes <= res && res <= o.maxRes && !notServed.has(o.url));
+      (held.get(iso3) ?? []).find((o) => o.minRes <= res && res <= o.maxRes && !notServed.has(o.url));
     const usable = needed.filter((p) => holder(p.iso3));
     if (!usable.length) return out;
     // Only a guess at what is cheapest, so storage failing must not stop the count: fileFor
@@ -361,8 +363,9 @@ const TallyStatic = (() => {
   // it comes back here, in notServed, if the catalog still lists it.
   // With `use(table, part)`, each table is handed over as it comes and then let go, so a
   // count that needs more of them than MEMORY_BUDGET never holds them all; `got` says `true`.
-  async function gather(needed, res, onProgress, use = null) {
-    const standing = await standIns(needed, res);
+  // `held` is the countryOverviews of the catalog `needed` came from.
+  async function gather(needed, res, held, onProgress, use = null) {
+    const standing = await standIns(needed, res, held);
     const read = await readTables([...new Set(needed.map((p) => standing.get(p.url) ?? p))], res, onProgress, use);
     const stoodIn = new Set(standing.values());
     for (const f of read.failed) if (stoodIn.has(f.part) && isGone(f.error)) notServed.add(f.part.url);
@@ -449,10 +452,10 @@ const TallyStatic = (() => {
     manifest = m;
     catalogBase = cBase;
     catalog = c;
-    parts.clear();
-    overviews.clear();
-    countryOverviews.clear();
-    byRoot.clear();
+    parts = new Map();
+    overviews = new Map();
+    countryOverviews = new Map();
+    byRoot = new Map();
     for (const country of catalog.countries) {
       for (const p of country.parts) {
         const part = {
@@ -535,7 +538,10 @@ const TallyStatic = (() => {
         } catch (_) {
           if (!overview) throw new DataUpdatedError();
         }
-        if (!changed && !overview)
+        // Something else on the page may have read the new catalog first: then nothing changed
+        // just now, but the pack is no longer listed, and a retry asks for the new one.
+        const listed = parts.has(err.part.url) || overviews.has(err.part.url);
+        if (!changed && listed && !overview)
           throw new DataUpdatedError(
             `Could not download ${err.part.name} data. Reload to try again.`,
             "err.downloadReload",
@@ -603,6 +609,30 @@ const TallyStatic = (() => {
     return out;
   });
 
+  // Longitudes between the corners added to a longer side.
+  const LONG_SIDE = 120;
+  // A side of over 180 degrees is read as crossing the 180th meridian, as files write a shape
+  // across it (+179 to -179). One drawn that long means what it looks like, so it gets corners
+  // along it as it is drawn (app.js roundShape).
+  function shortSides(ring) {
+    const out = [ring[0]];
+    for (let i = 1; i < ring.length; i++) {
+      const [a, b] = [ring[i - 1], ring[i]];
+      const n = Math.abs(b[0] - a[0]) > 180 ? Math.ceil(Math.abs(b[0] - a[0]) / LONG_SIDE) : 1;
+      for (let k = 1; k < n; k++) out.push([a[0] + ((b[0] - a[0]) * k) / n, a[1] + ((b[1] - a[1]) * k) / n]);
+      out.push(b);
+    }
+    return out;
+  }
+
+  // A file's box right round the world (-180 to 180) would fold to no width at all that way,
+  // so it can only mean the whole way round.
+  function openRing(ring) {
+    const x0 = ring[0][0];
+    const flat = ring.every(([x]) => Math.abs(((((x - x0 + 180) % 360) + 360) % 360) - 180) < 1e-6);
+    return flat && ring.some(([x]) => Math.abs(x - x0) >= 180) ? shortSides(ring) : ring;
+  }
+
   // The shape as flat arrays: one entry per side, the ring it is of, and each ring's part and role.
   function compile(geometry) {
     const polys = geometry.type === "Polygon" ? [geometry.coordinates] : geometry.coordinates;
@@ -632,6 +662,8 @@ const TallyStatic = (() => {
         for (const p of ring) add(p);
         add(ring[0]);
         m.to = s.n;
+        if (m.e - m.w > 360 + 1e-6)
+          throw said(new Error("This shape goes more than once round the world. Try a smaller one."), "err.roundWorld");
       }),
     );
     return s;
@@ -753,7 +785,11 @@ const TallyStatic = (() => {
     return polys.some((rings) =>
       rings.some((ring) => {
         let turned = 0;
-        ring.forEach((p, i) => (turned += ((((ring[(i + 1) % ring.length][0] - p[0] + 540) % 360) + 360) % 360) - 180));
+        ring.forEach((p, i) => {
+          const step = ring[(i + 1) % ring.length][0] - p[0];
+          // A side of exactly 180 keeps its sign, or a box 180 wide would add up to a turn.
+          turned += Math.abs(step) <= 180 ? step : ((((step + 540) % 360) + 360) % 360) - 180;
+        });
         return Math.abs(turned) > 180;
       }),
     );
@@ -836,7 +872,8 @@ const TallyStatic = (() => {
     }
     if (g.type !== "Polygon" && g.type !== "MultiPolygon")
       throw new Error(`geometry must be a Polygon or MultiPolygon, got ${g.type}`);
-    return { type: g.type, coordinates: wrapLongitudes(g.coordinates) };
+    const open = (rings) => wrapLongitudes(rings.map(openRing));
+    return { type: g.type, coordinates: g.type === "Polygon" ? open(g.coordinates) : g.coordinates.map(open) };
   }
 
   function polygonAreaKm2(geometry) {
@@ -860,22 +897,24 @@ const TallyStatic = (() => {
     return res;
   }
 
+  function tooMany(needs, resolution) {
+    const coarsest = resolution <= manifest.min_resolution;
+    const hint = coarsest ? "Try a smaller area." : "Try less detail, or a smaller area.";
+    return said(
+      new Error(
+        `That area needs ${needs.toLocaleString("en-US")} cells at H3 resolution ` +
+          `${resolution}, over the ${MAX_CELLS_LIMIT.toLocaleString("en-US")} cell limit. ${hint}`,
+      ),
+      coarsest ? "err.tooManyMin" : "err.tooMany",
+      { cells: needs, res: resolution, limit: MAX_CELLS_LIMIT },
+    );
+  }
+
   // The cells at `resolution` for this polygon, or the cell under its first vertex when the
   // polygon is smaller than one cell (ingest/resolve.py does the same).
   function cellsFor(geometry, resolution) {
     const cells = cover(geometry, resolution);
-    if (cells.length > MAX_CELLS_LIMIT) {
-      const coarsest = resolution <= manifest.min_resolution;
-      const hint = coarsest ? "Try a smaller area." : "Try less detail, or a smaller area.";
-      throw said(
-        new Error(
-          `That area needs ${cells.length.toLocaleString("en-US")} cells at H3 resolution ` +
-            `${resolution}, over the ${MAX_CELLS_LIMIT.toLocaleString("en-US")} cell limit. ${hint}`,
-        ),
-        coarsest ? "err.tooManyMin" : "err.tooMany",
-        { cells: cells.length, res: resolution, limit: MAX_CELLS_LIMIT },
-      );
-    }
+    if (cells.length > MAX_CELLS_LIMIT) throw tooMany(cells.length, resolution);
     if (cells.length) return cells;
     const ring = geometry.type === "Polygon" ? geometry.coordinates[0] : geometry.coordinates[0][0];
     const [lng, lat] = ring[0];
@@ -884,11 +923,23 @@ const TallyStatic = (() => {
 
   const rootOf = (hex) => h3.cellToParent(hex, catalog.min_resolution);
 
-  function partsFor(cells) {
+  function partsFor(cells, roots) {
     const out = new Set();
-    for (const hex of cells) for (const p of byRoot.get(rootOf(hex)) ?? []) out.add(p);
+    for (const hex of cells) for (const p of roots.get(rootOf(hex)) ?? []) out.add(p);
     return [...out];
   }
+
+  // Lets the page draw and answer clicks, then goes on. A message, not a timer: a tab in the
+  // background gets its timers once a second.
+  const breathe = () =>
+    new Promise((resolve) => {
+      const { port1, port2 } = new MessageChannel();
+      port1.onmessage = () => {
+        port1.close();
+        resolve();
+      };
+      port2.postMessage(null);
+    });
 
   // onProgress({ received, total, names }) reports downloads while they run.
   function query(geojson, detail = 0, onProgress = () => {}) {
@@ -898,6 +949,7 @@ const TallyStatic = (() => {
   async function queryOnce(geojson, detail, onProgress) {
     const t0 = performance.now();
     await load(dataUrl());
+    const [roots, held] = [byRoot, countryOverviews]; // this catalog's, to the end
     const geometry = unwrap(geojson);
     if (!(detail >= 0 && detail <= MAX_DETAIL)) throw new Error(`detail must be between 0 and ${MAX_DETAIL}`);
     const area = polygonAreaKm2(geometry);
@@ -909,7 +961,7 @@ const TallyStatic = (() => {
     let normal = autoResolution(geometry, baseRes, area);
     let resolution = Math.min(normal + detail, baseRes);
     let cells = cellsFor(geometry, resolution);
-    let needed = partsFor(cells);
+    let needed = partsFor(cells, roots);
     const ceiling = needed.length ? Math.min(...needed.map((p) => p.maxRes)) : baseRes;
     if (ceiling < baseRes) {
       baseRes = ceiling;
@@ -920,18 +972,31 @@ const TallyStatic = (() => {
 
     // Hexagons wholly inside count in full. One the edge crosses counts only the people inside,
     // read at a finer level (F-52): the same level for Normal and Fine, so both give one total.
-    const finest = Math.min(baseRes, normal >= EDGE_FULL_FROM ? 9 : EDGE_COARSE);
-    let whole = cells;
-    let edges = [];
-    if (finest > resolution && !goesRoundAPole(geometry)) {
-      const s = splitEdge(geometry, resolution, finest);
-      if (s.whole.length || s.edges.length) ({ whole, edges } = s);
+    const edgeLevel = () => Math.min(baseRes, normal >= EDGE_FULL_FROM ? 9 : EDGE_COARSE);
+    const polar = goesRoundAPole(geometry);
+    const splitAt = (res) =>
+      edgeLevel() > res && !polar ? splitEdge(geometry, res, edgeLevel()) : { whole: [], edges: [] };
+    const drawn = (s) => s.whole.length + s.edges.length;
+    // The edge of a long thin shape crosses many times the hexagons whose centers are inside.
+    // Normal picks its own level, so it may go coarser for that; Fine stays one finer, or refuses.
+    let s = splitAt(resolution);
+    if (drawn(s) > MAX_CELLS_LIMIT) {
+      while (normal > manifest.min_resolution && drawn(splitAt(normal)) > MAX_CELLS_LIMIT) normal--;
+      if (Math.min(normal + detail, baseRes) !== resolution) {
+        resolution = Math.min(normal + detail, baseRes);
+        cells = cellsFor(geometry, resolution);
+        s = splitAt(resolution);
+      }
+      if (drawn(s) > MAX_CELLS_LIMIT) throw tooMany(drawn(s), resolution);
     }
-    needed = partsFor([...whole, ...edges.map((e) => e.hex)]);
-    const { got, failed } = await gather(needed, resolution, onProgress);
+    const finest = edgeLevel();
+    const whole = drawn(s) ? s.whole : cells;
+    let edges = s.edges;
+    needed = partsFor([...whole, ...edges.map((e) => e.hex)], roots);
+    const { got, failed } = await gather(needed, resolution, held, onProgress);
     const peopleIn = (hex) => {
       let p = 0;
-      for (const part of byRoot.get(rootOf(hex)) ?? []) {
+      for (const part of roots.get(rootOf(hex)) ?? []) {
         const t = got.get(part.url);
         if (t) p += lookup(t, hex);
       }
@@ -947,7 +1012,12 @@ const TallyStatic = (() => {
     edges = edges.filter((e) => peopleIn(e.hex) > 0);
     if (edges.length) {
       const byEdgeRoot = new Map();
+      let since = performance.now();
       for (const e of edges) {
+        if (performance.now() - since > 40) {
+          await breathe();
+          since = performance.now();
+        }
         e.under = e.split();
         e.people = 0;
         const root = rootOf(e.hex);
@@ -955,7 +1025,7 @@ const TallyStatic = (() => {
         byEdgeRoot.get(root).push(e);
       }
       const crossed = edges.filter((e) => e.under.length).map((e) => e.hex);
-      const more = await gather(partsFor(crossed), finest, onProgress, (t, part) => {
+      const more = await gather(partsFor(crossed, roots), finest, held, onProgress, (t, part) => {
         // An overview has no footprint: it may hold any of them.
         for (const root of part.footprint ?? byEdgeRoot.keys())
           for (const e of byEdgeRoot.get(root) ?? [])
@@ -1097,7 +1167,7 @@ const TallyStatic = (() => {
     if (!(detail >= 0 && detail <= MAX_DETAIL)) throw new Error(`detail must be between 0 and ${MAX_DETAIL}`);
     const resolution = countryResolution(c, detail);
     const needed = c.parts.map((p) => parts.get(p.url) ?? overviews.get(p.url));
-    const { got, failed } = await gather(needed, resolution, onProgress);
+    const { got, failed } = await gather(needed, resolution, countryOverviews, onProgress);
     const out = [];
     let total = 0;
     for (const t of new Set(got.values()))
@@ -1146,5 +1216,5 @@ const TallyStatic = (() => {
   // back); fires "tally:data-updated" when it has. Quietly false offline.
   const checkForUpdate = () => refresh().catch(() => false);
 
-  return { load, query, country, countries, continents, savedContinents, saveCountry, removeCountry, memory, checkForUpdate };
+  return { load, query, country, countries, continents, savedContinents, saveCountry, removeCountry, memory, checkForUpdate, shortSides, openRing };
 })();

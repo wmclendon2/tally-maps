@@ -197,6 +197,10 @@ Spain, France, Moldova, Ukraine, India, Nepal, Vietnam and China (`reference/par
 from Glottography), Greenland's coast, a circle across 180°, overlapping parts and a hole. No
 total is stored: each is worked out from the packs at run time.
 
+Since F-53 there are 41: sides of exactly 180°, a box right round the world, a wide shape in the
+far north (H3's own fill fails on it) and a set of strips 170 m wide, which both sides must
+refuse at Fine, with the same message.
+
 ## The edge of a shape (F-52, 2026-12-15)
 
 Counting every hexagon by its center, at the size Normal draws, was measured against a plain
@@ -221,7 +225,8 @@ with 100 people or more) and 20 parks.
 - **Random shapes:** 9,999 (stars, holes, parts overlapping, self-crossing rings, slivers, up to
   87° N and S), judged by a separate even-odd test: the walk was right on every one. H3's own fill
   left out cells in 519 of the 2,969 that cross 180°, mostly slivers and self-crossing rings, and
-  matched elsewhere, so `ingest/resolve.py` uses the walk across 180° too (shell v82).
+  matched elsewhere, so `ingest/resolve.py` uses the walk across 180° too (shell v82), and for
+  every shape but one round a pole since v83.
 - **What it costs:** a shape drawn at resolution 6 (20,600 to 144,000 km²) used to read only an
   overview, and now reads the parts its edge crosses: a median 6.2 MB on a first count where it
   was 0.3 MB (95th percentile 17.5 MB). Resolution 7 and finer read what they did. A huge shape

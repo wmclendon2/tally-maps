@@ -723,9 +723,10 @@ const LINK_SCALE = 1e6;
 const LINK_MAX_CHARS = 16000; // ~2,000 corners; a drawn shape has tens
 const toMicro = (v) => Math.round(v * LINK_SCALE);
 const roundCoord = (v) => toMicro(v) / LINK_SCALE;
+// A side over 180° long gets corners along it, or it would be read as the short way round.
 const roundShape = (g) => ({
   type: "Polygon",
-  coordinates: g.coordinates.map((ring) => ring.map(([x, y]) => [roundCoord(x), roundCoord(y)])),
+  coordinates: g.coordinates.map((ring) => TallyStatic.shortSides(ring).map(([x, y]) => [roundCoord(x), roundCoord(y)])),
 });
 
 function packRing(ring) {
@@ -815,7 +816,7 @@ function readLink(text) {
   }
   if (shape !== null) {
     const ring = shape.length <= LINK_MAX_CHARS ? unpackRing(shape) : null;
-    return ring ? { geometry: { type: "Polygon", coordinates: [ring] }, detail: level } : null;
+    return ring ? { geometry: roundShape({ coordinates: [ring] }), detail: level } : null;
   }
   return null;
 }

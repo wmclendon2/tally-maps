@@ -29,12 +29,19 @@ class Source:
         return sorted(RAW_DIR.glob(self.filename_pattern.format(iso3=iso3, iso3l=iso3.lower())))
 
 
+# The year of WorldPop's files. Meta's rasters are 2018-2020, so the WorldPop countries match
+# them rather than show a later year beside them. The product runs 2015-2030; change this and
+# rebuild to move: a cached file of another year is not read, and is left where it is.
+WORLDPOP_YEAR = "2020"
+
 # Base resolution is per source: res 9 cells (~0.1 km2) hold several source pixels.
 SOURCES: dict[str, Source] = {
     "meta_hrsl": Source("meta_hrsl", 9, "meta/{iso3}/*_general_*.zip"),
     # ingest/worldpop_hub.py. Res 9 cells (~0.1 km2) hold ~10 of its 100 m pixels, and
     # match Meta's packs, so a polygon over both is summed at one resolution.
-    "worldpop_100m": Source("worldpop_100m", 9, "worldpop_100m/{iso3}/*_100m_*.tif"),
+    "worldpop_100m": Source(
+        "worldpop_100m", 9, f"worldpop_100m/{{iso3}}/*_pop_{WORLDPOP_YEAR}_*_100m_*.tif"
+    ),
 }
 
 # Every country is built from WorldPop (Global2 R2025A, constrained, 100 m, 2020) except

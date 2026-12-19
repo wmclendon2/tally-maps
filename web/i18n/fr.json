@@ -140,6 +140,7 @@
   "err.tooMany": "Cette zone demande {cells} cellules à la résolution H3 {res}, au-delà de la limite de {limit} cellules. Essayez moins de détail, ou une zone plus petite.",
   "err.tooManyMin": "Cette zone demande {cells} cellules à la résolution H3 {res}, au-delà de la limite de {limit} cellules. Essayez une zone plus petite.",
   "err.nearPole": "Tally ne peut pas compter cette forme, car elle s'approche trop du pôle Nord ou du pôle Sud. Essayez-en une plus petite.",
+  "err.roundWorld": "Cette forme fait plus d'une fois le tour du monde. Essayez-en une plus petite.",
   "err.oldData": "Ces données sont antérieures au choix par pays. Rechargez pour les mettre à jour.",
   "image.titleShape": "Population à l'intérieur d'une forme dessinée",
   "image.titleWhere": "Population {where}",

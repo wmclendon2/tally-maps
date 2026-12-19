@@ -91,6 +91,39 @@ def test_the_level_an_edge_is_counted_at():
     assert edge_resolution(8, 8) == 8, "never past the data"
 
 
+def test_a_box_180_wide_is_not_taken_for_one_round_a_pole():
+    for west in (-180, -90, -60, 0):
+        half = box(west, 0, west + 180, 2)
+        assert not edges.goes_round_a_pole(half)
+    normal, fine = resolve(box(-60, 0, 120, 2), 9), resolve(box(-60, 0, 120, 2), 9, detail=1)
+    assert set(flat(*normal.split(), 7)) == set(flat(*fine.split(), 7))
+
+
+@pytest.mark.parametrize("west", [-180, 0, -360])
+def test_a_box_round_the_world_is_the_whole_way_round(west):
+    cells = set(cover(resolve(box(west, -60, west + 360, 75), 9).geometry, 3))
+    around = h3.uncompact_cells(h3.get_res0_cells(), 3)
+    assert cells == {c for c in around if -60 < h3.cell_to_latlng(c)[0] < 75}
+
+
+def test_a_side_across_180_in_a_file_still_crosses_it():
+    jump = {"type": "Polygon", "coordinates": [[[179, -17], [-179, -17], [-179, -16], [179, -16]]]}
+    jump["coordinates"][0].append([179, -17])
+    assert resolve(jump, 9).cells == resolve(box(179, -17, 181, -16), 9).cells
+
+
+def test_more_than_once_round_the_world_is_refused():
+    ring = [[x, 0] for x in range(0, 401, 100)] + [[x, 5] for x in range(400, -1, -100)] + [[0, 0]]
+    with pytest.raises(ValueError, match="round the world"):
+        resolve({"type": "Polygon", "coordinates": [ring]}, 9)
+
+
+def test_finding_the_edge_without_splitting_it():
+    whole, edge = edges.split(TRICKY["box"], 6, 9)
+    found = edges.split(TRICKY["box"], 6, 9, deep=False)
+    assert found == (whole, {c: [] for c in edge})
+
+
 def test_a_ring_round_a_pole_is_left_to_h3():
     cap = {"type": "Polygon", "coordinates": [[[x, 80] for x in range(-180, 180, 10)]]}
     cap["coordinates"][0].append([-180, 80])

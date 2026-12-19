@@ -365,7 +365,7 @@ const TallyFiles = (() => {
   function continuous(ring) {
     const out = [];
     let shift = 0;
-    for (const [x, y] of ring) {
+    for (const [x, y] of TallyStatic.openRing(ring)) {
       if (out.length) {
         const step = x + shift - out[out.length - 1][0];
         if (step > 180) shift -= 360;

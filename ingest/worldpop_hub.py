@@ -14,14 +14,12 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from ingest.config import RAW_DIR
-from ingest.fetch import CURL, curl_to_file, get_bytes
+from ingest.config import RAW_DIR, WORLDPOP_YEAR
+from ingest.fetch import CURL, curl_to_file, get_bytes, own_tmp
 
 API = "https://hub.worldpop.org/rest/data/pop/{product}?iso3={iso3}"
 PRODUCT = "G2_CN_POP_R25A_100m"
-# Meta's rasters are 2018-2020, so the WorldPop countries match them rather than show a
-# later year beside them. The product runs 2015-2030; change this and rebuild to move.
-YEAR = "2020"
+YEAR = WORLDPOP_YEAR
 
 
 def country_dir(iso3: str) -> Path:
@@ -43,10 +41,13 @@ def fetch_country(iso3: str, year: str = YEAR) -> list[Path]:
     dest = country_dir(iso3) / url.rsplit("/", 1)[-1]
     if not dest.exists():
         dest.parent.mkdir(parents=True, exist_ok=True)
-        tmp = dest.with_suffix(".part")
-        if CURL:
-            curl_to_file(url, tmp, timeout=1800)
-        else:
-            tmp.write_bytes(get_bytes(url, timeout=1800))
-        tmp.rename(dest)
+        tmp = own_tmp(dest)
+        try:
+            if CURL:
+                curl_to_file(url, tmp, timeout=1800)
+            else:
+                tmp.write_bytes(get_bytes(url, timeout=1800))
+            tmp.replace(dest)
+        finally:
+            tmp.unlink(missing_ok=True)
     return [dest]

@@ -29,7 +29,8 @@ Read it before changing the pipeline, the pack format or the resolver.
 
 - `web/static.js` ports `ingest/resolve.py`: same automatic resolution (AUTO_TARGET_CELLS
   4000), Fine = exactly one level finer capped at the base res, MAX_CELLS_LIMIT 40,000 with
-  a refusal (never a silent coarser answer). The edge is counted in finer cells (F-52,
+  a refusal (never a silent coarser answer); the hexagons the edge crosses count toward it,
+  and Normal goes coarser for them (F-53). The edge is counted in finer cells (F-52,
   `ingest/edges.py`): down to res 9 where Normal is res 6 or finer, else res 7, from Normal's
   level only, so Normal and Fine give one total. An edge hexagon carries only the people inside
   (`cut: true` on the cell, and its popup says "this part of your area");
@@ -37,6 +38,12 @@ Read it before changing the pipeline, the pack format or the resolver.
   a shape's count from `PackStore.count_shape`, not from `Resolved.cells`. **Change both together**
   and run `scripts/browser_parity.py`. `build_packs.py`'s `country_resolution` ports
   `countryResolution` in static.js.
+- A longitude step over 180° is the 180° line crossed, as files write it. A drawn side that
+  long gets corners as it is made (`shortSides`, in `roundShape`); a file's box from -180 to 180
+  is the whole way round (`openRing` in static.js, `open_ring` in edges.py).
+- In static.js, `install()` replaces `parts`, `byRoot`, `overviews` and `countryOverviews`, never
+  changes them, and a count keeps the ones it started with: a release noticed during a download
+  once made a count 0 (F-53).
 - Shell versioning: `index.html` loads `app.js?v=N`, `static.js?v=N`, `files.js?v=N`, `style.css?v=N`,
   `i18n.js?v=N` (which fetches `i18n/<lang>.json?v=N`), and `sw.js` sets
   `SHELL_VERSION = "N"`. **Bump both on any change to a versioned asset or a language file**
@@ -186,7 +193,9 @@ Always run uv as `UV_CACHE_DIR=.uv-cache uv ...` (the cache lives in `./.uv-cach
   `uv run ruff format --check .` (CI runs both; `ruff format .` fixes the second). Before
   committing, `UV_CACHE_DIR=.uv-cache make check` runs all three.
 - Packs: `UV_CACHE_DIR=.uv-cache uv run python scripts/build_packs.py --country CMR
-  [--country XXX ...] [--rebuild] [--fresh] [--max-part-mb 16] [--workers N]`
+  [--country XXX ...] [--rebuild] [--fresh] [--max-part-mb 16] [--workers N]`. A failed build
+  removes no pack; a cached pack from another source or year is rebuilt (`stale`); one build at a
+  time per folder (`.build.lock`). Write shared files with `ingest.fetch.write_whole`.
 - Build: `UV_CACHE_DIR=.uv-cache uv run python scripts/build_static.py [--country CMR ...]
   [--out DIR]`, then serve `dist/` on 8081 (`preview_start` name `demo`). The URL must carry
   `:8081`; with the server down the service worker replays a frozen shell.
@@ -194,7 +203,7 @@ Always run uv as `UV_CACHE_DIR=.uv-cache uv ...` (the cache lives in `./.uv-cach
 - Country check + memory: `UV_CACHE_DIR=.uv-cache uv run --group browser python
   scripts/browser_countries.py [--dist DIR] [--country XXX] [--max-mb 200] [--no-stress]`
   and `scripts/browser_update.py [--dist DIR]` (a tab left open across a release, F-31;
-  needs three one-part countries in the build). All three run in the sandbox: they serve
+  needs five one-part countries in the build). All three run in the sandbox: they serve
   on a local port inside the process.
 - Files: `UV_CACHE_DIR=.uv-cache uv run --group browser python scripts/browser_files.py [--dist DIR]`
   (`make files-check`; needs CMR and FJI in the build).

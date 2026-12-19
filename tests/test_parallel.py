@@ -3,6 +3,7 @@
 """The per-country process pool build_packs runs countries in."""
 
 import operator
+import os
 import zipfile
 
 import pytest
@@ -42,6 +43,18 @@ def test_a_failing_job_is_reported_and_the_rest_still_run(workers):
     assert sorted(d for _, d, _ in seen) == list(range(1, 7))
 
 
+def test_a_killed_worker_costs_only_its_own_job():
+    """As the out-of-memory killer does it: the process is gone, with no exception."""
+    jobs = [(f"ok{i}", i, operator.mul, (i, 10)) for i in range(6)]
+    jobs.insert(2, ("killed", 9, os._exit, (9,)))
+    seen = collect(jobs, 2)
+    by_key = {o.key: o for o, *_ in seen}
+    assert len(seen) == 7 and "stopped" in str(by_key["killed"].error)
+    assert {k: o.result for k, o in by_key.items() if k != "killed"} == {
+        f"ok{i}": i * 10 for i in range(6)
+    }
+
+
 def test_worker_processes_return_results():
     jobs = [(str(i), i, pow, (i, 2)) for i in range(8)]
     seen = collect(jobs, 4)
@@ -49,8 +62,6 @@ def test_worker_processes_return_results():
 
 
 def test_defaults_are_sane():
-    import os
-
     assert 1 <= parallel.default_workers() <= (os.cpu_count() or 1)
 
 

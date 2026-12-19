@@ -108,6 +108,17 @@ def test_normal_resolution_does_not_depend_on_the_cell_ceiling():
     assert resolve(CAMEROON_BOX, 9, detail=0, max_cells=40000).resolution == base
 
 
+def test_a_wide_shape_in_the_far_north_is_counted():  # H3's own fill fails on it
+    assert len(resolve(_box(-60, 60, 60, 85), 9).cells) == 1007
+
+
+def test_a_shape_smaller_than_a_cell_at_a_coarse_level_is_its_one_cell():
+    tiny = _box(11.5, 3.8, 11.5002, 3.8002)
+    for res in (4, 5, 6):
+        r = resolve(tiny, 9, resolution=res)
+        assert r.split() == (r.cells, {}) and len(r.cells) == 1
+
+
 def _box(w, s, e, n):
     return {"type": "Polygon", "coordinates": [[[w, s], [e, s], [e, n], [w, n], [w, s]]]}
 

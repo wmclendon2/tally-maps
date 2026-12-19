@@ -48,7 +48,8 @@ class Resolved:
         if self.edge_resolution <= self.resolution or edges.goes_round_a_pole(self.geometry):
             return self.cells, {}
         whole, edge = edges.split(self.geometry, self.resolution, self.edge_resolution)
-        return (whole, edge) if whole or edge else (self.cells, {})
+        # An edge with no one's center inside it is a shape smaller than a cell: its one cell.
+        return (whole, edge) if whole or any(edge.values()) else (self.cells, {})
 
 
 def edge_resolution(normal: int, base_resolution: int) -> int:
@@ -82,7 +83,9 @@ def _geometry(geojson: dict) -> dict:
         return _geometry(feats[0]["geometry"])
     if t not in ("Polygon", "MultiPolygon"):
         raise ValueError(f"geometry must be a Polygon or MultiPolygon, got {t!r}")
-    return {"type": t, "coordinates": _wrap_longitudes(geojson["coordinates"])}
+    polys = [geojson["coordinates"]] if t == "Polygon" else geojson["coordinates"]
+    polys = [_wrap_longitudes([edges.open_ring(ring) for ring in rings]) for rings in polys]
+    return {"type": t, "coordinates": polys[0] if t == "Polygon" else polys}
 
 
 def cover(geometry: dict, res: int) -> list[str]:
@@ -94,11 +97,15 @@ def cover(geometry: dict, res: int) -> list[str]:
 
     Across the 180th meridian h3 leaves out some cells of thin or self-crossing shapes (of
     2,969 random ones 519, by an independent test, where the walk in edges.py was right every
-    time), so there the walk does it, as static.js does everywhere.
+    time), and it fails on some wide shapes in the far north, so the walk does every shape but
+    one round a pole, as in static.js.
     """
-    if edges.crosses_180(geometry) and not edges.goes_round_a_pole(geometry):
+    if not edges.goes_round_a_pole(geometry):
         return edges.split(geometry, res, res)[0]
-    return list(dict.fromkeys(h3.geo_to_cells(geometry, res)))
+    try:
+        return list(dict.fromkeys(h3.geo_to_cells(geometry, res)))
+    except h3.H3FailedError as exc:
+        raise ValueError("the shape reaches too close to the North or South Pole") from exc
 
 
 def polygon_area_km2(geometry: dict) -> float:
@@ -133,6 +140,16 @@ def auto_resolution(geometry: dict, base_resolution: int, area_km2: float) -> in
     return resolution
 
 
+def drawn_cells(geometry: dict, resolution: int, normal: int, base_resolution: int) -> int:
+    """How many hexagons the map would draw: those wholly inside and every one the edge
+    crosses, which for a long thin shape is many times those whose centers are inside."""
+    finest = edge_resolution(normal, base_resolution)
+    if finest <= resolution or edges.goes_round_a_pole(geometry):
+        return len(cover(geometry, resolution))
+    whole, edge = edges.split(geometry, resolution, finest, deep=False)
+    return len(whole) + len(edge)
+
+
 def resolve(
     geojson: dict,
     base_resolution: int,
@@ -154,7 +171,8 @@ def resolve(
     max_cells = min(max_cells, MAX_CELLS_LIMIT)
     # Costs a polyfill per level, so it is measured once and shared with auto_resolution.
     area = polygon_area_km2(geometry)
-    if resolution is not None:
+    explicit = resolution is not None
+    if explicit:
         if not MIN_RESOLUTION <= resolution <= base_resolution:
             raise ValueError(f"resolution must be between {MIN_RESOLUTION} and {base_resolution}")
         normal = resolution
@@ -164,7 +182,21 @@ def resolve(
         normal = auto_resolution(geometry, base_resolution, area)
         resolution = min(normal + detail, base_resolution)
     cells = cover(geometry, resolution)
-    if len(cells) > max_cells:
+    needs = len(cells)
+    if needs <= max_cells:
+        needs = drawn_cells(geometry, resolution, normal, base_resolution)
+        if needs > MAX_CELLS_LIMIT and not explicit:
+            # Normal picks its own level, so it may go coarser for the edge; Fine stays one finer.
+            while (
+                normal > MIN_RESOLUTION
+                and drawn_cells(geometry, normal, normal, base_resolution) > MAX_CELLS_LIMIT
+            ):
+                normal -= 1
+            if min(normal + detail, base_resolution) != resolution:
+                resolution = min(normal + detail, base_resolution)
+                cells = cover(geometry, resolution)
+                needs = drawn_cells(geometry, resolution, normal, base_resolution)
+    if needs > max_cells:
         # Never quietly answer at a different resolution than the one asked for: the caller
         # would get a coarser number with no way to tell, and "Fine" would silently become
         # "Normal" again. Say what happened and what would work instead.
@@ -174,7 +206,7 @@ def resolve(
             else "Try less detail, or a smaller area."
         )
         raise TooManyCells(
-            f"That area needs {len(cells):,} cells at H3 resolution {resolution}, "
+            f"That area needs {needs:,} cells at H3 resolution {resolution}, "
             f"over the {max_cells:,} cell limit. {hint}"
         )
     if not cells:

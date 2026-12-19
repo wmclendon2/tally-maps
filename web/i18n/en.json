@@ -140,6 +140,7 @@
   "err.tooMany": "That area needs {cells} cells at H3 resolution {res}, over the {limit} cell limit. Try less detail, or a smaller area.",
   "err.tooManyMin": "That area needs {cells} cells at H3 resolution {res}, over the {limit} cell limit. Try a smaller area.",
   "err.nearPole": "Tally can't count this shape because it reaches too close to the North or South Pole. Try a smaller one.",
+  "err.roundWorld": "This shape goes more than once round the world. Try a smaller one.",
   "err.oldData": "This data is older than the country picker. Reload to update.",
   "image.titleShape": "Population inside a drawn shape",
   "image.titleWhere": "Population {where}",

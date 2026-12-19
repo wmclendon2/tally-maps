@@ -14,6 +14,7 @@ one used to abort a whole country's ingest.
 from __future__ import annotations
 
 import http.client
+import os
 import shutil
 import subprocess
 import tempfile
@@ -31,6 +32,24 @@ console = Console()
 
 # Status codes worth another try: overload, rate limiting, flaky gateways.
 TRANSIENT_STATUS = frozenset({408, 425, 429, 500, 502, 503, 504})
+
+
+def own_tmp(path: Path) -> Path:
+    """A temporary name beside `path` that no other process uses: two builds may want the same
+    file at once (Israel's pack takes in Palestine's raster)."""
+    return path.with_name(f".{path.name}.{os.getpid()}.tmp")
+
+
+def write_whole(path: Path, data: bytes | str) -> None:
+    """Write a file so that it is either all there or not there: a run stopped halfway leaves
+    no half-written file for the next one to trust. Replaces a link, never writes through it."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = own_tmp(path)
+    try:
+        tmp.write_bytes(data.encode() if isinstance(data, str) else data)
+        tmp.replace(path)
+    finally:
+        tmp.unlink(missing_ok=True)
 
 
 def curl_to_file(url: str, dest: Path, *, resume: bool = False, timeout: int = 600) -> None:

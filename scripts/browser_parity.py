@@ -80,7 +80,13 @@ def run_cases(url: str, cases: dict) -> dict:
             """async (cases) => {
                 const out = {};
                 for (const [name, c] of Object.entries(cases)) {
-                    const r = await TallyStatic.query(c.geometry, c.detail);
+                    let r;
+                    try { r = await TallyStatic.query(c.geometry, c.detail); }
+                    catch (e) {
+                        if (!e.key?.startsWith("err.tooMany")) throw e;
+                        out[name] = {refused: e.message};
+                        continue;
+                    }
                     out[name] = {resolution: r.resolution, cell_count: r.cell_count,
                                  populated_cells: r.populated_cells, total: r.total,
                                  missing: r.missing};
@@ -123,6 +129,12 @@ def main(
     bad = 0
     for name, w in want.items():
         g = got[name]
+        if "refused" in w or "refused" in g:
+            same = w.get("refused") == g.get("refused")
+            bad += not same
+            mark = "[green]OK, refused[/green]" if same else f"[red]{g} expected {w}[/red]"
+            t.add_row(name, "", "", "", "", mark)
+            continue
         same = (
             g["resolution"] == w["resolution"]
             and g["cell_count"] == w["cell_count"]

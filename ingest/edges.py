@@ -20,6 +20,7 @@ A ring that goes round a pole has no inside on a flat map: goes_round_a_pole() f
 from __future__ import annotations
 
 import math
+from itertools import pairwise
 
 import h3
 
@@ -29,10 +30,28 @@ STEP = [
     for d in (0.14338, 0.054513, 0.020622, 0.0077951, 0.0029464, 0.0011137, 0.00042091,
               0.00015909, 0.000060129)
 ]  # fmt: skip
+LONG_SIDE = 120  # degrees of longitude between corners added to a longer side
 
 
 def reach(res: int, finest: int) -> float:
     return sum(STEP[res:finest])
+
+
+def open_ring(ring: list) -> list:
+    """A ring drawn right round the world (a box from -180 to 180), with corners added along
+    its long sides. A side of over 180 degrees is read as crossing the 180th meridian, as files
+    write a shape across it (+179 to -179), so this one would fold to no width at all. The app
+    adds corners to any long side as it is drawn (shortSides in web/static.js)."""
+    x0 = ring[0][0]
+    flat = all(abs((p[0] - x0 + 180) % 360 - 180) < 1e-6 for p in ring)
+    if not flat or all(abs(p[0] - x0) < 180 for p in ring):
+        return ring
+    out = [ring[0]]
+    for a, b in pairwise(ring):
+        n = max(1, math.ceil(abs(b[0] - a[0]) / LONG_SIDE))
+        out += [[a[k] + (b[k] - a[k]) * i / n for k in (0, 1)] for i in range(1, n)]
+        out.append(b)
+    return out
 
 
 def _compile(geometry: dict):
@@ -42,6 +61,7 @@ def _compile(geometry: dict):
     for part, poly in enumerate(polys):
         for k, ring in enumerate(poly):
             x, y = ring[0][:2]
+            start = len(sides)
             for p in [*ring[1:], ring[0]]:
                 nx = p[0]
                 while nx - x > 180:
@@ -51,6 +71,9 @@ def _compile(geometry: dict):
                 if (nx, p[1]) != (x, y):
                     sides.append((x, y, nx, p[1], len(rings)))
                 x, y = nx, p[1]
+            xs = [x for s in sides[start:] for x in (s[0], s[2])]
+            if xs and max(xs) - min(xs) > 360 + 1e-6:
+                raise ValueError("the shape goes more than once round the world")
             rings.append((part, k > 0))
     return sides, rings
 
@@ -61,7 +84,9 @@ def goes_round_a_pole(geometry: dict) -> bool:
     for ring in (r for poly in polys for r in poly):
         turned = 0.0
         for a, b in zip(ring, [*ring[1:], ring[0]], strict=True):
-            turned += (b[0] - a[0] + 540) % 360 - 180
+            step = b[0] - a[0]
+            # A side of exactly 180 keeps its sign, or a box 180 wide would add up to a turn.
+            turned += step if abs(step) <= 180 else (step + 540) % 360 - 180
         if abs(turned) > 180:
             return True
     return False
@@ -137,8 +162,13 @@ def _flip(ids, sides, px, py, x, y, wide) -> frozenset:
     return ids ^ flips if flips else ids
 
 
-def split(geometry: dict, shown: int, finest: int) -> tuple[list[str], dict[str, list[str]]]:
-    """([cells at `shown` wholly inside], {edge cell at `shown`: [cells under it, inside]})."""
+def split(
+    geometry: dict, shown: int, finest: int, *, deep: bool = True
+) -> tuple[list[str], dict[str, list[str]]]:
+    """([cells at `shown` wholly inside], {edge cell at `shown`: [cells under it, inside]}).
+
+    Without `deep`, the edge cells are only found, not split: how many hexagons it would draw.
+    """
     sides, rings = _compile(geometry)
     whole: list[str] = []
     edges: dict[str, list[str]] = {}
@@ -155,6 +185,8 @@ def split(geometry: dict, shown: int, finest: int) -> tuple[list[str], dict[str,
             return
         if res == shown:
             under = edges.setdefault(cell, [])
+            if not deep:
+                return
         for kid in h3.cell_to_children(cell, res + 1):
             ky, kx = h3.cell_to_latlng(kid)
             kx -= 360 if kx - x > 180 else -360 if kx - x < -180 else 0

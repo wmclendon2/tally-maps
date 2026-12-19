@@ -179,6 +179,26 @@ def run(url: str) -> int:
         page.click("#detail-normal")
         counted(page)
 
+        console.print("A shape drawn with a side over 180 degrees long")
+        page.evaluate(
+            """() => queryPopulation(roundShape({coordinates: [
+                [[-100, 0], [120, 0], [120, 10], [-100, 10], [-100, 0]]]}))"""
+        )
+        sent = counted(page)
+        short = page.evaluate(
+            """() => lastGeometry.coordinates[0].every(
+                ([x], i, ring) => !i || Math.abs(x - ring[i - 1][0]) <= 180)"""
+        )
+        check("it gets corners along the long sides", short, sent["geometry"])
+        inside = page.evaluate(
+            """() => lastResult.cells.every((c) => {
+                const lng = h3.cellToLatLng(c.h3)[1];
+                return lng > -105 && lng < 125;
+            })"""
+        )
+        check("it counts the side it was drawn on", inside)
+        same_count(check, "long sides", sent, open_link(browser, copy_link(page), errors), "shape")
+
         console.print("A circle round a picked point")
         page.click("#tab-radius")
         page.click("#pick-point")

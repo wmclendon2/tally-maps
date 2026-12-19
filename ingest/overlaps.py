@@ -63,7 +63,7 @@ from ingest.boundaries import (
     outline_shape,
 )
 from ingest.config import BOUNDARY_DIR, DATA_DIR, ROOT, WORLDPOP_COUNTRIES
-from ingest.fetch import get_bytes
+from ingest.fetch import get_bytes, write_whole
 
 # CGAZ as of geoBoundaries' 2024-04-20 update, its latest (checked 2026-10-20), pinned
 # to that commit so every split is made along the same line.
@@ -121,8 +121,7 @@ def fetch_cgaz(path: Path = CGAZ_PATH) -> Path:
         data = get_bytes(CGAZ_URL, timeout=1800)
         if hashlib.sha256(data).hexdigest() != CGAZ_SHA256:
             raise RuntimeError(f"{CGAZ_URL}: not the expected file (sha256 differs)")
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_bytes(data)
+        write_whole(path, data)
     return path
 
 
@@ -307,10 +306,7 @@ def clip_path(iso3: str, split: dict | None = None, *, units: dict | None = None
 
 
 def write_clip(path: Path, doc: dict) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(".tmp")
-    tmp.write_text(json.dumps(doc))
-    tmp.replace(path)
+    write_whole(path, json.dumps(doc))
 
 
 def added_clip_path(

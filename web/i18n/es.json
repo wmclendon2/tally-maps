@@ -140,6 +140,7 @@
   "err.tooMany": "Esa área necesita {cells} celdas con la resolución H3 {res}, por encima del límite de {limit} celdas. Prueba con menos detalle o con un área más pequeña.",
   "err.tooManyMin": "Esa área necesita {cells} celdas con la resolución H3 {res}, por encima del límite de {limit} celdas. Prueba con un área más pequeña.",
   "err.nearPole": "Tally no puede contar esta forma porque llega demasiado cerca del Polo Norte o del Polo Sur. Pruebe con una más pequeña.",
+  "err.roundWorld": "Esta forma da más de una vuelta al mundo. Pruebe con una más pequeña.",
   "err.oldData": "Estos datos son anteriores al selector de países. Recarga para actualizarlos.",
   "image.titleShape": "Población dentro de una forma dibujada",
   "image.titleWhere": "Población {where}",

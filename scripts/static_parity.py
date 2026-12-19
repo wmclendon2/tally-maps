@@ -32,7 +32,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from packstore import PackStore
 
 from ingest.config import ROOT
-from ingest.resolve import resolve
+from ingest.resolve import TooManyCells, resolve
 
 # Real areas, by the "case" in their properties: speaker areas from Glottography (CC BY
 # 4.0, credited in the file and in NOTICE.md), their outlines as published.
@@ -65,6 +65,12 @@ DRAWN = {
         "type": "Polygon",
         "coordinates": [square(11.42, 3.78, 11.62, 3.98), ring(11.52, 3.87, 4)],
     },
+}
+# Strips about 170 m wide, as a file of road or pipeline buffers holds: few hexagon centers
+# inside and a very long edge. At Fine the edge alone passes the limit, so both must refuse.
+STRIPS = {
+    "type": "MultiPolygon",
+    "coordinates": [[square(9.0, s, 15.0, s + 0.0015)] for s in (3 + i * 0.03 for i in range(105))],
 }
 
 # name: (west, south, east, north) or the name of a shape above, detail
@@ -107,6 +113,14 @@ CASES = {
     "taveuni-circle-fine": ("taveuni-circle", 1),
     "yaounde-overlapping-parts": ("yaounde-overlapping-parts", 0),
     "yaounde-hole": ("yaounde-hole", 0),
+    # Added 2026-12-18 (F-53): sides of exactly 180 degrees, right round the world, and wide in
+    # the far north, where H3's own fill fails.
+    "half-the-world": ((-60.0, 0.0, 120.0, 2.0), 0),
+    "half-the-world-fine": ((-60.0, 0.0, 120.0, 2.0), 1),
+    "round-the-world": ((-180.0, -60.0, 180.0, 75.0), 0),
+    "wide-north": ((-60.0, 60.0, 60.0, 85.0), 0),
+    "strips": ("cameroon-strips", 0),
+    "strips-fine": ("cameroon-strips", 1),
 }
 # The countries each case needs; a case runs only when all of them are packed.
 NEEDS = {
@@ -145,6 +159,12 @@ NEEDS = {
     "taveuni-circle-fine": {"FJI"},
     "yaounde-overlapping-parts": {"CMR"},
     "yaounde-hole": {"CMR"},
+    "half-the-world": set(),
+    "half-the-world-fine": set(),
+    "round-the-world": set(),
+    "wide-north": set(),
+    "strips": {"CMR"},
+    "strips-fine": {"CMR"},
 }
 
 
@@ -155,7 +175,11 @@ def box(w, s, e, n):
 def shapes() -> dict:
     """{name: geometry} of every case that is not a box."""
     features = json.loads(SHAPES.read_text())["features"]
-    return {**{f["properties"]["case"]: f["geometry"] for f in features}, **DRAWN}
+    return {
+        **{f["properties"]["case"]: f["geometry"] for f in features},
+        **DRAWN,
+        "cameroon-strips": STRIPS,
+    }
 
 
 def expected(store: PackStore) -> dict:
@@ -167,7 +191,11 @@ def expected(store: PackStore) -> dict:
         if not NEEDS[name] <= set(store.entries):
             continue
         geo = named[area] if isinstance(area, str) else box(*area)
-        r = resolve(geo, base, detail=detail)
+        try:
+            r = resolve(geo, base, detail=detail)
+        except TooManyCells as exc:
+            out[name] = {"geometry": geo, "detail": detail, "refused": str(exc)}
+            continue
         people = store.count_shape(r)
         out[name] = {
             "geometry": geo,

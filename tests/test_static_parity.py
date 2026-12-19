@@ -6,9 +6,10 @@ shapes are credited. browser_parity.py compares the answers, which needs built p
 import json
 
 import h3
+import pytest
 from static_parity import CASES, NEEDS, SHAPES, box, shapes
 
-from ingest.resolve import resolve
+from ingest.resolve import TooManyCells, resolve
 
 
 def test_every_case_says_what_it_needs_and_resolves():
@@ -16,6 +17,10 @@ def test_every_case_says_what_it_needs_and_resolves():
     named = shapes()
     for name, (area, detail) in CASES.items():
         geo = named[area] if isinstance(area, str) else box(*area)
+        if name == "strips-fine":  # its edge alone crosses more than the limit
+            with pytest.raises(TooManyCells, match="less detail"):
+                resolve(geo, 9, detail=detail)
+            continue
         assert resolve(geo, 9, detail=detail).cells, name
 
 

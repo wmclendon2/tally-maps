@@ -140,6 +140,7 @@
   "err.tooMany": "Essa área precisa de {cells} células na resolução H3 {res}, acima do limite de {limit} células. Tente menos detalhe ou uma área menor.",
   "err.tooManyMin": "Essa área precisa de {cells} células na resolução H3 {res}, acima do limite de {limit} células. Tente uma área menor.",
   "err.nearPole": "O Tally não consegue contar esta forma porque ela chega perto demais do Polo Norte ou do Polo Sul. Tente uma menor.",
+  "err.roundWorld": "Esta forma dá mais de uma volta ao mundo. Tente uma menor.",
   "err.oldData": "Estes dados são anteriores à escolha por país. Recarregue para atualizar.",
   "image.titleShape": "População dentro de uma forma desenhada",
   "image.titleWhere": "População {where}",

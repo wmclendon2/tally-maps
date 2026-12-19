@@ -60,6 +60,7 @@ HOLED = [
 ]
 TWO_PIECES = [DOUALA, GAROUA]
 OCEAN = box(-30.0, -10.0, -29.0, -9.0)
+WORLD = box(-180.0, 0.0, 180.0, 1.0)  # a thin band, right round the world
 
 
 def geojson_file() -> bytes:
@@ -238,6 +239,13 @@ def write_files(where: Path) -> dict[str, Path]:
         "broken.geojson": b'{"type": "FeatureCollection", "features": [',
         "zones.gpkg": b"SQLite format 3\0",
         "photo.jpg": b"\xff\xd8\xff",
+        "world.geojson": json.dumps(
+            {
+                "type": "Feature",
+                "properties": {"name": "Equator"},
+                "geometry": {"type": "Polygon", "coordinates": WORLD},
+            }
+        ).encode(),
         "empty.geojson": b'{"type": "FeatureCollection", "features": []}',
         "too_many.csv": ("name,lat,lon\r\n" + "x,1,1\r\n" * 501).encode(),
     }
@@ -1284,6 +1292,15 @@ def run(url: str, paths: dict[str, Path], store: PackStore, check: Check) -> Non
         check("the overlap caveat shows", page.is_visible("#file-overlap"))
         check("the skipped rows are counted up", "2 rows" in page.text_content("#file-skipped"))
         check("a point with no radius gets the box", page.is_visible("#file-radius-row"))
+
+        band = open_file(page, paths["world.geojson"])
+        w = reference(store, poly(WORLD))
+        check(
+            f"a box from -180 to 180 is the whole way round, {w:,}",
+            people(band[0]["value"]) == w,
+            band,
+        )
+        rows = open_file(page, paths["zones.geojson"])
 
         console.print("[bold]A picked row[/bold]")
         button = page.locator("#file-rows li").nth(0).locator("button")

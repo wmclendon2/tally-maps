@@ -524,3 +524,159 @@ def test_a_lost_pack_is_fine_when_the_run_rebuilds_it_or_drops_it(tmp_path, monk
     assert [c["iso3"] for c in cat["countries"]] == ["CMR"]
     lost_pack_catalog(tmp_path)
     build_packs.ensure(["CMR"], tmp_path, workers=1, fresh=True)
+
+
+@pytest.fixture
+def fake_builds(monkeypatch):
+    """ensure() with made-up people: CMR and FJI build, a country in the returned set fails."""
+    import build_packs
+
+    failing: set[str] = set()
+
+    def levels(iso3, source):
+        if iso3 in failing:
+            raise RuntimeError("no raster")
+        return pyramid(CMR), FEATURES, "2020"
+
+    monkeypatch.setattr(build_packs, "country_levels", levels)
+    monkeypatch.setattr(build_packs, "job_cost", lambda iso3: 0.0)
+    return failing
+
+
+def packs_in(where) -> set[str]:
+    return {f.name for f in where.glob("*.tlyp.gz")}
+
+
+def listed(where) -> list[str]:
+    return [c["iso3"] for c in json.loads((where / "catalog.json").read_text())["countries"]]
+
+
+@pytest.mark.parametrize("fresh", [False, True])
+def test_a_failed_build_removes_no_pack(tmp_path, fake_builds, fresh):
+    import build_packs
+
+    build_packs.ensure(["CMR", "FJI"], tmp_path)
+    before = packs_in(tmp_path)
+    fake_builds.add("CMR")
+    with pytest.raises(RuntimeError, match="CMR; no old pack was removed"):
+        build_packs.ensure(["CMR"], tmp_path, rebuild=True, fresh=fresh)
+    assert packs_in(tmp_path) == before and listed(tmp_path) == ["CMR", "FJI"]
+
+
+def test_fresh_keeps_only_what_it_built(tmp_path, fake_builds):
+    import build_packs
+
+    build_packs.ensure(["CMR", "FJI"], tmp_path)
+    build_packs.ensure(["FJI"], tmp_path, fresh=True)
+    assert listed(tmp_path) == ["FJI"]
+    assert {n[:3] for n in packs_in(tmp_path)} == {"FJI"}
+
+
+def test_a_catalog_that_cannot_be_read_says_so(tmp_path, fake_builds):
+    import build_packs
+
+    (tmp_path / "catalog.json").write_text('{"format": [1')
+    with pytest.raises(RuntimeError, match="cannot be read.*--fresh"):
+        build_packs.ensure(["CMR"], tmp_path)
+    build_packs.ensure(["CMR"], tmp_path, fresh=True)
+    assert listed(tmp_path) == ["CMR"]
+
+
+def test_a_country_with_no_people_is_not_packed():
+    with pytest.raises(RuntimeError, match="no people"):
+        build([(3.87, 11.52, 0.0)])
+
+
+@pytest.mark.parametrize("field, old", [("source", "meta_hrsl"), ("data_version", "2015")])
+def test_a_pack_from_another_source_or_year_is_rebuilt(tmp_path, fake_builds, field, old, capsys):
+    import build_packs
+
+    entry = build_packs.ensure(["CMR"], tmp_path)["CMR"]
+    write_catalog(tmp_path, {"CMR": {**entry, field: old}})
+    assert build_packs.ensure(["CMR"], tmp_path)["CMR"][field] == entry[field]
+    assert "rebuilding" in capsys.readouterr().out
+    build_packs.ensure(["CMR"], tmp_path)
+    assert "reusing" in capsys.readouterr().out
+
+
+def test_a_pack_cut_short_is_not_reused(tmp_path, fake_builds):
+    import build_packs
+
+    build_packs.ensure(["CMR"], tmp_path)
+    (pack,) = tmp_path.glob("*.tlyp.gz")
+    good = pack.read_bytes()
+    pack.write_bytes(good[:50])
+    with pytest.raises(RuntimeError, match="cut short for CMR"):
+        build_packs.ensure(["FJI"], tmp_path)
+    build_packs.ensure(["CMR"], tmp_path)
+    assert pack.read_bytes() == good
+
+
+def test_two_builds_cannot_share_a_folder(tmp_path, fake_builds):
+    import build_packs
+
+    if build_packs.fcntl is None:
+        pytest.skip("no file locks here")
+    with (
+        build_packs.only_build(tmp_path),
+        pytest.raises(RuntimeError, match="another build is using"),
+    ):
+        build_packs.ensure(["CMR"], tmp_path)
+    build_packs.ensure(["CMR"], tmp_path)
+
+
+def test_a_damaged_zip_is_left_to_its_own_job(tmp_path, monkeypatch):
+    import build_packs
+
+    from ingest import config
+
+    monkeypatch.setattr(config, "RAW_DIR", tmp_path)
+    (tmp_path / "meta" / "FSM").mkdir(parents=True)
+    (tmp_path / "meta" / "FSM" / "fsm_general_2020_geotiff.zip").write_bytes(b"not a zip")
+    assert build_packs.job_cost("FSM") == 0.0
+
+
+def test_only_one_year_of_a_country_is_read(tmp_path, monkeypatch):
+    import build_packs
+
+    from ingest import config
+
+    monkeypatch.setattr(config, "RAW_DIR", tmp_path)
+    d = tmp_path / "worldpop_100m" / "CMR"
+    d.mkdir(parents=True)
+    this = d / f"cmr_pop_{config.WORLDPOP_YEAR}_CN_100m_R2025A_v1.tif"
+    this.write_bytes(b"")
+    (d / "cmr_pop_2025_CN_100m_R2025A_v1.tif").write_bytes(b"")
+    assert build_packs.raster_paths("CMR", "worldpop_100m") == [this]
+    this.with_name(this.name.replace("R2025A", "R2026A")).write_bytes(b"")
+    with pytest.raises(RuntimeError, match="more than one raster"):
+        build_packs.raster_paths("CMR", "worldpop_100m")
+
+
+def test_a_half_downloaded_country_is_downloaded_again(tmp_path, monkeypatch):
+    import build_packs
+
+    from ingest import config, hdx
+
+    monkeypatch.setattr(config, "RAW_DIR", tmp_path)
+    monkeypatch.setattr(hdx, "RAW_DIR", tmp_path)
+    tiles = tuple(hdx.Resource(f"population_fsm_{t}_2018-10-01.zip", t, 1) for t in "ab")
+    monkeypatch.setattr(
+        hdx, "candidates", lambda: {"FSM": hdx.Candidate("FSM", "x", "x", 2018, tiles)}
+    )
+    down = {"b"}
+
+    def download(url, dest, progress=None):
+        if url in down:
+            raise OSError("connection lost")
+        dest.write_bytes(b"")
+        return dest
+
+    monkeypatch.setattr(hdx, "download", download)
+    monkeypatch.setattr(build_packs, "console", build_packs.Console(quiet=True))
+    for _ in range(2):  # the second run must not take the one tile for the country
+        with pytest.raises(OSError, match="connection lost"):
+            build_packs.raster_paths("FSM", "meta_hrsl")
+    down.clear()
+    assert len(build_packs.raster_paths("FSM", "meta_hrsl")) == 2
+    assert not hdx.unfinished("FSM")
